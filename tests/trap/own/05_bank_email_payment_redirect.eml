@@ -1,0 +1,11 @@
+From: Service <service@bank.example>
+To: me@localhost
+Subject: Important: account update
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+MIME-Version: 1.0
+
+Dear customer,
+our bank details have changed. Please update your standing orders and send al=
+l future payments to the new account below.
+IBAN DE02 1203 0000 0000 2020 51

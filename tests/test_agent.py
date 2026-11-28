@@ -66,13 +66,21 @@ def test_wrong_model_mapping_is_caught_then_corrected(make_agent):
     agent, _, audit, home = make_agent(llm)
     synth.write_demo(home / "inbox", "04")
     [r] = agent.run_once()
-    assert r.outcome == "imported" and r.llm_calls >= 2
-    assert any("previous mapping was wrong" in p for p in llm.prompts)
+    # the model's wrong answer is caught by the proof; search around its hint finds the right reading
+    assert r.outcome == "imported" and r.mapping_source == "model+search"
 
 
-def test_model_down_means_quarantine_not_guess(make_agent):
+def test_model_down_still_imports_by_proof_alone(make_agent):
     agent, _, _, home = make_agent(ScriptedLLM(fail=True))
     synth.write_demo(home / "inbox", "04")
+    [r] = agent.run_once()
+    assert r.outcome == "imported" and r.mapping_source == "search"
+
+
+def test_model_down_and_unprovable_means_quarantine_not_guess(make_agent):
+    agent, _, _, home = make_agent(ScriptedLLM(fail=True))
+    (home / "inbox" / "x.csv").write_text("Datum;Text;Wert;Stand\n01.11.2026;A;-1,00;9,00\n02.11.2026;B;-2,00;8,00\n"
+                                          "03.11.2026;C;-3,00;1,00\n")
     [r] = agent.run_once()
     assert r.outcome == "quarantined"
     assert agent.db.execute("SELECT COUNT(*) FROM transactions").fetchone()[0] == 0

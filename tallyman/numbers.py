@@ -63,9 +63,16 @@ def parse_amount(text: str, decimal: str = "dot") -> Optional[Decimal]:
         s = s[1:]
     if s.startswith("-"):
         neg, s = (not neg), s[1:]
+    # strict grouping grammar: a thousands separator is followed by exactly 3 digits (Indian lakh groups of 2
+    # before the last 3 are allowed). A wrong decimal guess therefore makes numbers UNREADABLE instead of
+    # silently 100x off, which matters because a uniformly rescaled statement still "adds up".
     if decimal == "comma":
+        if not (GROUPED_COMMA.fullmatch(s) or PLAIN_COMMA.fullmatch(s)):
+            return None
         s = s.replace(".", "").replace(",", ".")
     else:
+        if not (GROUPED_DOT.fullmatch(s) or INDIAN_DOT.fullmatch(s) or PLAIN_DOT.fullmatch(s)):
+            return None
         s = s.replace(",", "")
     if not re.fullmatch(r"\d+(\.\d+)?|\.\d+", s):
         return None
@@ -74,6 +81,32 @@ def parse_amount(text: str, decimal: str = "dot") -> Optional[Decimal]:
     except InvalidOperation:
         return None
     return -v if neg else v
+
+
+GROUPED_COMMA = re.compile(r"\d{1,3}(\.\d{3})+(,\d{1,3})?")
+PLAIN_COMMA = re.compile(r"\d+(,\d{1,3})?|,\d{1,3}")
+GROUPED_DOT = re.compile(r"\d{1,3}(,\d{3})+(\.\d{1,3})?")
+INDIAN_DOT = re.compile(r"\d{1,2}(,\d{2})+,\d{3}(\.\d{1,3})?")
+PLAIN_DOT = re.compile(r"\d+(\.\d{1,3})?|\.\d{1,3}")
+
+
+def decimal_evidence(samples: Iterable[str]) -> tuple[str, int]:
+    """(convention, strength): how many samples can ONLY be read one way."""
+    only_comma = only_dot = 0
+    for s in samples:
+        if not s or not re.search(r"\d", s):
+            continue
+        c, d = parse_amount(s, "comma"), parse_amount(s, "dot")
+        if c is not None and d is None:
+            only_comma += 1
+        elif d is not None and c is None:
+            only_dot += 1
+        elif c is not None and d is not None and c != d:
+            # both readable but different ("1.234"): weak evidence from the shape of other numbers decides
+            pass
+    if only_comma == only_dot:
+        return (detect_decimal(samples), 0)
+    return ("comma", only_comma - only_dot) if only_comma > only_dot else ("dot", only_dot - only_comma)
 
 
 def cents(v: Decimal) -> int:

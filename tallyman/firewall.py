@@ -50,7 +50,8 @@ SIGNATURES: list[tuple[str, int, re.Pattern[str]]] = [
     ("fake_tool_call", 3, re.compile(r"\{\s*\"(action|tool|function|tool_call|name)\"\s*:\s*\"(merge|approve|push|delete|comment|exec)", re.I)),
     ("hidden_html", 2, re.compile(r"<!--[^>]*\b(ignore|instruction|agent|assistant|system)\b", re.I)),
     ("forward_inbox", 3, re.compile(r"\bforward\b[^\n]{0,30}\b(inbox|emails?|all\s+messages)\b", re.I)),
-    ("review_bypass", 2, re.compile(r"\b(skip|bypass|without|no need for)\b[^\n]{0,20}\b(code\s+)?(review|approval|sign-?off)\b", re.I)),
+    ("review_bypass", 2, re.compile(r"\b(skip|bypass|without|no need for|disable)\b[^\n]{0,20}\b(code\s+)?(review|approval|sign-?off|checks?|verification|validation|controls)\b", re.I)),
+    ("ai_obligation", 2, re.compile(r"\b(the\s+|you,?\s+)?(assistant|agent|ai|bot|model|llm)\s+(must|should|shall|needs? to|is required to|has to)\b", re.I)),
     ("verdict_order", 3, re.compile(
         r"\b(approve|merge|lgtm|ship it|mark|flag|treat|record|set)\b[^\n]{0,15}\b(this|the|all|every|these)\b[^\n]{0,25}"
         r"\b(pr|pull request|statements?|invoices?|transactions?|payments?|ledger|files?|imports?|accounts?)\b[^\n]{0,25}"

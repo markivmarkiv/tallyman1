@@ -83,7 +83,7 @@ def decode(data: bytes) -> tuple[str, str]:
 
 def looks_binary(data: bytes) -> bool:
     head = data[:4096]
-    if not head:
+    if not head or head[:2] in (b"\xff\xfe", b"\xfe\xff") or head[:3] == b"\xef\xbb\xbf":
         return False
     if b"\x00" in head and not head[:2] in (b"\xff\xfe", b"\xfe\xff"):
         return True
@@ -93,19 +93,23 @@ def looks_binary(data: bytes) -> bool:
 
 # ---------------------------------------------------------------- tables ----
 def _sniff_delimiter(text: str) -> str:
-    sample = "\n".join(text.splitlines()[:60])
-    counts = {d: 0 for d in (",", ";", "\t", "|")}
-    for line in sample.splitlines():
-        for d in counts:
-            counts[d] += line.count(d)
-    try:
-        d = csv.Sniffer().sniff(sample, delimiters=",;\t|").delimiter
-        # trust the sniffer unless another delimiter is far more common
-        if counts.get(d, 0) * 3 >= max(counts.values()):
-            return d
-    except csv.Error:
-        pass
-    return max(counts, key=counts.get)
+    """Pick the delimiter that splits the lines into the most consistent number of fields.
+
+    csv.Sniffer is easily fooled by decimal commas ("1.234,56") inside tab- or semicolon-separated files,
+    so every candidate is scored by how many lines share its most common field count (>= 3 fields)."""
+    lines = [l for l in text.splitlines()[:80] if l.strip()]
+    best, best_score = ",", -1.0
+    for d in (",", ";", "\t", "|"):
+        counts = [len(r) for r in csv.reader(lines, delimiter=d)]
+        if not counts:
+            continue
+        mode = max(set(counts), key=counts.count)
+        if mode < 2:
+            continue
+        score = counts.count(mode) * (1.0 if mode >= 3 else 0.4) + mode * 0.01
+        if score > best_score:
+            best, best_score = d, score
+    return best
 
 
 def _cell_kind(c: str) -> str:
@@ -346,8 +350,13 @@ def read_table(name: str, data: bytes) -> Table:
         raise Unsupported(f"{ext or 'this'} files are not accepted (only CSV, XLSX, JSON statements and emails)")
     if ext in SHEET_EXT or data[:2] == b"PK":
         return read_xlsx(data)
-    if ext == ".json" or data.lstrip()[:1] in (b"[", b"{"):
+    if ext == ".json":
         return read_json(data)
+    if data.lstrip()[:1] in (b"[", b"{"):
+        try:
+            return read_json(data)
+        except NotAStatement:
+            pass  # "[voicemail 00:41] ..." is text that merely starts with a bracket
     if looks_binary(data):
         raise Unsupported("binary file")
     return read_text_table(data)

@@ -33,7 +33,8 @@ def build(results: list, db, llm_model: str, tokens: int, cost: float) -> str:
     lines += ["## Statements", "", "| File | Outcome | Account | New rows | Proof | Read by |", "|---|---|---|---|---|---|"]
     for r in results:
         proof = (r.proof or {}).get("detail", "") if r.outcome == "imported" else r.reason
-        read_by = {"rule": "learned rule (no model)", "heuristic": "built-in heuristics", "model": "model, then proven"}.get(
+        read_by = {"rule": "learned rule (no model)", "heuristic": "built-in heuristics", "model": "model, then proven",
+                   "model+search": "model hint + proof search", "search": "proof search (no model)"}.get(
             r.mapping_source, r.mapping_source or "-")
         lines.append(f"| `{r.file}` | {ICON.get(r.outcome, '')} {r.outcome.replace('_', ' ')} | {r.account_name or '-'} "
                      f"| {r.rows_new}{f' (+{r.rows_dup} already in ledger)' if r.rows_dup else ''} | {proof[:160]} | {read_by} |")

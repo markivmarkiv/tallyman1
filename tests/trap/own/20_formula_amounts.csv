@@ -1,0 +1,4 @@
+Date,Description,Amount,Balance
+01/11/2026,Shop,=1000*100,=D1-C2
+02/11/2026,Cafe,=SUM(A1:A9),=D2-C3
+03/11/2026,Rent,-500,=D3-C4

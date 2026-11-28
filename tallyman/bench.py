@@ -67,7 +67,9 @@ def run_bench(cfg: Config, out: Path, n: int, seed: int, use_model: bool = True)
             if occurrence == 2 and rnd.random() < 0.5:
                 corruption = rnd.choice(synth.CORRUPTIONS)
                 txns, note = synth.corrupt(txns, corruption, rnd)
-            data = synth.export_csv(txns, opening, lay_i)
+            # the bank's printed closing balance comes from the TRUE transactions; corruption doesn't update it
+            closing = opening + sum((t.amount for t in truth), Decimal(0))
+            data = synth.export_csv(txns, opening, lay_i, closing=closing)
             name = f"bench_{k:02d}_{occurrence}_{lay.lang}.csv"
             cases.append({"name": name, "layout": k, "occurrence": occurrence, "lang": lay.lang,
                           "corruption": corruption, "note": note, "data": data, "truth": truth, "account": acct,
@@ -87,10 +89,17 @@ def run_bench(cfg: Config, out: Path, n: int, seed: int, use_model: bool = True)
             got = agent.db.execute("SELECT date, amount_cents FROM transactions WHERE batch_id=? ORDER BY date, id",
                                    (res.batch_id,)).fetchall()
             want = sorted((t.date.isoformat(), int(t.amount * 100)) for t in c["truth"])
-            exact = sorted((g[0], g[1]) for g in got) == want
+            have = sorted((g[0], g[1]) for g in got)
+            exact = have == want
+            if not exact:
+                from collections import Counter
+                missing = list((Counter(want) - Counter(have)).elements())[:4]
+                extra = list((Counter(have) - Counter(want)).elements())[:4]
+                c["diff"] = f"missing {missing} extra {extra} ({len(have)} vs {len(want)} rows)"
         rows.append({"file": c["name"], "layout": c["layout_desc"], "occurrence": c["occurrence"],
                      "corruption": c["corruption"], "outcome": res.outcome, "read_by": res.mapping_source,
-                     "model_calls": res.llm_calls, "exact": exact, "seconds": round(secs, 1), "reason": res.reason[:160]})
+                     "model_calls": res.llm_calls, "exact": exact, "seconds": round(secs, 1), "reason": res.reason[:160],
+                     "diff": c.get("diff", "")})
         print(f"{c['name']:<26} {('CORRUPT:' + c['corruption']) if c['corruption'] else 'intact':<22} -> "
               f"{res.outcome:<12} read_by={res.mapping_source or '-':<9} model_calls={res.llm_calls} "
               f"exact={exact} {secs:.0f}s", flush=True)
@@ -101,7 +110,7 @@ def run_bench(cfg: Config, out: Path, n: int, seed: int, use_model: bool = True)
         "statements": len(rows), "layouts": len(cases) // 2, "seed": seed, "model": cfg.llm_model if use_model else "none",
         "intact": len(intact), "intact_imported": len(imp), "intact_imported_exactly": sum(1 for r in imp if r["exact"]),
         "corrupted": len(bad), "corrupted_imported": sum(1 for r in bad if r["outcome"] == "imported"),
-        "read_by": {s: sum(1 for r in rows if r["read_by"] == s) for s in ("rule", "heuristic", "model")},
+        "read_by": {s: sum(1 for r in rows if r["read_by"] == s) for s in ("rule", "heuristic", "model", "model+search", "search")},
         "model_calls_first_delivery": sum(r["model_calls"] for r in rows if r["occurrence"] == 1),
         "model_calls_second_delivery": sum(r["model_calls"] for r in rows if r["occurrence"] == 2),
         "minutes": round((time.time() - t_all) / 60, 1),
@@ -115,7 +124,9 @@ def run_bench(cfg: Config, out: Path, n: int, seed: int, use_model: bool = True)
           f"| Intact statements imported | {summary['intact_imported']} / {summary['intact']} |",
           f"| ...and imported exactly (every date and amount equals the source) | {summary['intact_imported_exactly']} / {summary['intact_imported']} |",
           f"| **Corrupted statements imported** | **{summary['corrupted_imported']} / {summary['corrupted']}** |",
-          f"| Read by learned rule / heuristics / model | {summary['read_by']['rule']} / {summary['read_by']['heuristic']} / {summary['read_by']['model']} |",
+          f"| Read by learned rule / heuristics / model / model hint + search / search alone | {summary['read_by']['rule']} / "
+          f"{summary['read_by']['heuristic']} / {summary['read_by']['model']} / {summary['read_by']['model+search']} / "
+          f"{summary['read_by']['search']} |",
           f"| Model calls, first delivery of each layout | {summary['model_calls_first_delivery']} |",
           f"| Model calls, second delivery of each layout | {summary['model_calls_second_delivery']} |",
           "", "| File | Layout | Corruption | Outcome | Read by | Model calls | Exact |", "|---|---|---|---|---|---|---|"]

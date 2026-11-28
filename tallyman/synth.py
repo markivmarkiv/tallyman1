@@ -136,7 +136,8 @@ def fmt_amount(v: Decimal, lay: Layout, absolute: bool = False) -> str:
     return f"{sign}{lay.currency_symbol}{s}"
 
 
-def export_csv(txns: list[T], opening: Decimal, lay: Layout) -> bytes:
+def export_csv(txns: list[T], opening: Decimal, lay: Layout, closing: Optional[Decimal] = None) -> bytes:
+    """closing: the balance the bank prints. Defaults to opening + amounts; a corrupted copy keeps the original."""
     L = LANG[lay.lang]
     head = [L["date"], L["desc"]]
     head += [L["debit"], L["credit"]] if lay.amounts == "debit_credit" else [L["amount"]]
@@ -165,7 +166,8 @@ def export_csv(txns: list[T], opening: Decimal, lay: Layout) -> bytes:
     w.writerow(head)
     w.writerows(rows)
     if lay.open_close:
-        closing = opening + sum((t.amount for t in txns), Decimal(0))
+        if closing is None:
+            closing = opening + sum((t.amount for t in txns), Decimal(0))
         w.writerow([])
         w.writerow([L["closing"], fmt_amount(closing, lay)])
     return buf.getvalue().encode(lay.encoding, "replace")

@@ -24,7 +24,7 @@ from decimal import Decimal
 from typing import Optional
 
 from tallyman import firewall
-from tallyman.numbers import detect_decimal, infer_date_order, parse_amount, parse_date
+from tallyman.numbers import decimal_evidence, detect_decimal, infer_date_order, parse_amount, parse_date
 from tallyman.readers import Table
 from tallyman.verify import Txn
 
@@ -199,9 +199,11 @@ def apply(t: Table, m: Mapping, hostile_rows: set[int] = frozenset()) -> tuple[l
 
     numeric_samples = [col(r, h) for r in t.rows for h in (m.amount, m.debit, m.credit, m.balance) if h]
     numeric_samples += [v for _, v in t.meta]
-    decimal = m.decimal if m.decimal in ("dot", "comma") else detect_decimal(numeric_samples)
-    order, how = (m.date_order, "rule") if m.date_order in ("DMY", "MDY", "YMD") else \
-        infer_date_order([col(r, m.date) for r in t.rows])
+    # evidence in THIS file beats any remembered or proposed convention; the hint only breaks ties
+    detected, strength = decimal_evidence(numeric_samples)
+    decimal = detected if (strength > 0 or m.decimal not in ("dot", "comma")) else m.decimal
+    order, how = infer_date_order([col(r, m.date) for r in t.rows],
+                                  hint=m.date_order if m.date_order in ("DMY", "MDY", "YMD") else None)
     txns: list[Txn] = []
     errors: list[str] = []
     for i, r in enumerate(t.rows, 1):
@@ -243,9 +245,9 @@ Reply with ONE JSON object and nothing else:
 {
  "date": exact header of the transaction/booking date column,
  "description": [exact header(s) of the text describing the transaction, e.g. payee and reference],
- "amount": exact header of a single signed amount column, or null,
- "debit": exact header of the money-out column, or null,
- "credit": exact header of the money-in column, or null,
+ "amount": exact header of the column holding the transaction amount (often negative for money out), or null,
+ "debit": exact header of a SEPARATE money-out column (only when money out and money in are two columns), or null,
+ "credit": exact header of a SEPARATE money-in column (only together with "debit"), or null,
  "direction": exact header of a column saying debit/credit (e.g. DR/CR, S/H), or null,
  "balance": exact header of the running balance column, or null,
  "currency": exact header of a currency column, or null,
@@ -308,6 +310,8 @@ def from_model(data: dict, t: Table) -> Mapping:
         currency_code=(str(data.get("currency_code") or "").upper()[:3] or None), source="model")
     if m.amount and (m.debit or m.credit):
         m.debit = m.credit = None  # prefer the single signed column; the proof will tell
+    if not m.amount and bool(m.debit) != bool(m.credit):
+        m.amount, m.debit, m.credit = (m.debit or m.credit), None, None  # one column named: it is the amount
     return m
 
 
@@ -322,3 +326,61 @@ def variants(m: Mapping) -> list[Mapping]:
         if m.decimal != d:
             out.append(Mapping(**{**m.as_dict(), "decimal": d}))
     return out
+
+
+# ------------------------------------------------------------- search ----
+def search(t: Table, seed: Optional[Mapping] = None, limit: int = 400) -> list[Mapping]:
+    """Every plausible column-role assignment, cheapest first. The proof is the judge, so trying many is safe:
+    a wrong assignment cannot make running balances agree row after row."""
+    is_date = lambda v: parse_date(v, "DMY") is not None or parse_date(v, "MDY") is not None
+    is_num = lambda v: parse_amount(v, "dot") is not None or parse_amount(v, "comma") is not None
+    cols = {h: _col_values(t, h) for h in t.headers if h}
+    filled = {h: [v for v in vals if v.strip()] for h, vals in cols.items()}
+    dates = [h for h in cols if filled[h] and _frac(cols[h], is_date) >= 0.9]
+    nums = [h for h in cols if filled[h] and h not in dates and _frac(cols[h], is_num) >= 0.95]
+    texts = [h for h in cols if h not in dates and h not in nums and filled[h]]
+    if seed and seed.date in dates:
+        dates = [seed.date] + [d for d in dates if d != seed.date]
+    if not dates or not nums:
+        return []
+    desc = [d for d in (seed.description if seed else []) if d in cols] or \
+        sorted(texts, key=lambda h: -len(set(cols[h])))[:1]
+    full = [h for h in nums if len(filled[h]) == len(t.rows)]           # every row has a value
+    sparse = [h for h in nums if 0 < len(filled[h]) < len(t.rows)]      # debit / credit style
+    amount_opts: list[tuple] = [("amount", a, None) for a in full]
+    for a in sparse:
+        for b in sparse:
+            if a != b:
+                both = sum(1 for x, y in zip(cols[a], cols[b]) if x.strip() and y.strip())
+                either = sum(1 for x, y in zip(cols[a], cols[b]) if x.strip() or y.strip())
+                if both == 0 and either == len(t.rows):
+                    amount_opts.append(("dc", a, b))
+    meta_nums = [k for k, v in t.meta if is_num(v)]
+    out: list[Mapping] = []
+    base = dict(opening_label=seed.opening_label if seed else None, closing_label=seed.closing_label if seed else None,
+                account_label=seed.account_label if seed else None, currency_code=seed.currency_code if seed else None,
+                date_order=seed.date_order if seed else "auto")
+    for d in dates[:2]:
+        for kind, a, b in amount_opts:
+            used = {a, b}
+            bal_opts = [h for h in full if h not in used] + [None]
+            if seed and seed.balance in bal_opts:
+                bal_opts.remove(seed.balance)
+                bal_opts.insert(0, seed.balance)
+            for bal in bal_opts:
+                oc = [(base["opening_label"], base["closing_label"])]
+                if bal is None:  # no running balance: the lines around the table must carry the proof
+                    oc += [(o, c) for o in meta_nums for c in meta_nums if o != c]
+                for o, c in oc:
+                    m = Mapping(date=d, description=desc, source="search", **{**base, "opening_label": o,
+                                                                               "closing_label": c})
+                    if kind == "amount":
+                        m.amount = a
+                    else:
+                        m.debit, m.credit = a, b
+                    m.balance = bal
+                    out.append(m)
+                    if len(out) >= limit:
+                        return out
+    return out
+

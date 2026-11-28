@@ -183,6 +183,11 @@ class Agent:
     def _handle(self, run: str, budget: Budget, path: Path) -> list[Result]:
         self.step(run, "receive", file=path.name)
         size = path.stat().st_size
+        if size > self.policy.limits.max_bytes:
+            why = f"{size} bytes is over the limit of {self.policy.limits.max_bytes}"
+            self.emit(run, "policy_denied", tool="read_delivery", reason=why)
+            self._move(run, budget, path, "quarantine", why)
+            return [Result(path.name, "quarantined", why)]
         data = self.tool(run, budget, "read_delivery", path.read_bytes, {"file": path.name, "bytes": size},
                          summarize=lambda b: {"bytes": len(b), "sha256": hashlib.sha256(b).hexdigest()[:16]})
         sha = hashlib.sha256(data).hexdigest()
@@ -258,7 +263,11 @@ class Agent:
             ledger.record_delivery(self.db, sha, name, "quarantined", str(e), run)
             return Result(name, "quarantined", f"{e}{extra}")
         if len(table.rows) > self.policy.limits.max_rows:
-            self.policy.authorize("parse", {"rows": len(table.rows)}, budget)
+            why = f"{len(table.rows)} rows is over the limit of {self.policy.limits.max_rows}"
+            self.emit(run, "policy_denied", tool="parse", reason=why)
+            self.decide(run, "quarantine", why)
+            ledger.record_delivery(self.db, sha, name, "quarantined", why, run)
+            return Result(name, "quarantined", why)
 
         # ---- FIREWALL: every cell and line is untrusted data ----------------
         self.step(run, "firewall")
@@ -343,6 +352,9 @@ class Agent:
 
         # continuity with what the ledger already knows
         flags: list[insights.Flag] = []
+        if dropped:
+            flags.append(insights.Flag("hostile_text", acct_id, f"{dropped} line(s) around the table in {name} carried "
+                                       f"instructions aimed at software; they were ignored and not used for the proof."))
         prev = ledger.account(self.db, acct_id)
         if prev and prev["last_balance_cents"] is not None and proof.opening is not None and prev["last_date"] \
                 and txns[0].date.isoformat() > prev["last_date"] and len(new) == len(rows):
@@ -427,14 +439,16 @@ class Agent:
                 return out
             best = _better(best, out)
         p = best[3]
-        if p is not None and p.bad_row is not None and p.checks >= 3:
+        if p is not None and p.bad_row is not None and p.checks >= 3 and best[1] is not None \
+                and not best[1].get("errors"):
             # many rows agreed before one broke: the reading is right and the DATA is wrong (missing or altered
             # row). A different mapping cannot fix that, so the model is not asked.
             self.decide(run, "data_breaks_not_mapping",
                         f"{p.checks - 1} balances agreed before row {p.bad_row} broke: the file is incomplete or altered")
             return best
-        # unknown layout: ask the model, then tell it exactly what failed
+        # unknown layout: ask the model, then search around its answer, then tell it exactly what failed
         feedback = ""
+        searched_blind = False
         for attempt in (1, 2):
             self.step(run, "map", attempt=attempt, via="model")
             try:
@@ -442,6 +456,10 @@ class Agent:
                                 mp.model_prompt(table, hostile_rows, feedback), ["date"])
             except (LLMError, Denied) as e:
                 self.emit(run, "degraded", what=f"model unavailable: {e}"[:300])
+                if not searched_blind:
+                    out = self._search(run, table, None, hostile_rows)
+                    if out:
+                        return out
                 break
             m = mp.from_model(data, table)
             for v in mp.variants(m):
@@ -449,6 +467,9 @@ class Agent:
                 if out[3] and out[3].ok:
                     return out
                 best = _better(best, out)
+            out = self._search(run, table, m, hostile_rows)
+            if out:
+                return out
             p = best[3]
             if p is not None and p.bad_row is not None:
                 feedback = (f"with your mapping the balances stop agreeing at row {p.bad_row} (gap {p.gap}); "
@@ -461,18 +482,42 @@ class Agent:
             return best
         return best if best[0] else (None, None, None, best[3])
 
-    def _try(self, run: str, table: Table, m: mp.Mapping, hostile_rows: set[int]):
+    def _search(self, run: str, table: Table, seed: Optional[mp.Mapping], hostile_rows: set[int]):
+        """Proof-guided search over column roles, seeded by the model's (possibly partial) answer."""
+        cands = mp.search(table, seed)
+        self.step(run, "map", via="search", candidates=len(cands), seeded=bool(seed))
+        for m in cands:
+            for v in mp.variants(m)[:4]:
+                out = self._try(run, table, v, hostile_rows, quiet=True)
+                if out[3] and out[3].ok:
+                    if seed is not None:
+                        v.source = "model+search"
+                        out = (out[0], out[1], v, out[3])
+                    self.emit(run, "verify", source=v.source, ok=True, method=out[3].method, detail=out[3].detail[:300],
+                              mapping={k: x for k, x in v.as_dict().items() if x and k != "source"},
+                              note=f"found by proof-guided search over {len(cands)} candidate mappings")
+                    return out
+        self.emit(run, "verify", source="search", ok=False, detail=f"none of {len(cands)} candidate mappings adds up")
+        return None
+
+    def _try(self, run: str, table: Table, m: mp.Mapping, hostile_rows: set[int], quiet: bool = False):
         self.kill.check()
         try:
             txns, info = mp.apply(table, m, hostile_rows)
         except ValueError as e:
-            self.emit(run, "mapping_rejected", source=m.source, reason=str(e)[:200])
+            if not quiet:
+                self.emit(run, "mapping_rejected", source=m.source, reason=str(e)[:200])
             return (None, None, None, Proof(False, detail=str(e)))
         if len(info["errors"]) > max(1, len(table.rows) // 50):
             p = Proof(False, detail=f"{len(info['errors'])} of {len(table.rows)} rows unreadable: {info['errors'][0]}")
-            self.emit(run, "verify", source=m.source, ok=False, detail=p.detail)
+            if not quiet:
+                self.emit(run, "verify", source=m.source, ok=False, detail=p.detail)
             return (txns, info, m, p)
         p = prove(txns, info["opening"], info["closing"])
+        if quiet:
+            if info["errors"] and p.ok:
+                p = Proof(False, detail="rows unreadable")
+            return (txns, info, m, p)
         self.emit(run, "verify", source=m.source, ok=p.ok, method=p.method, detail=p.detail[:300],
                   mapping={k: v for k, v in m.as_dict().items() if v and k != "source"},
                   decimal=info["decimal"], date_order=f"{info['date_order']} ({info['date_order_how']})",

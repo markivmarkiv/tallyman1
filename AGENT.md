@@ -1,10 +1,12 @@
 # AGENT.md
 
 **Track:** Life Admin (bank and card statements: the paperwork of being a person)
-**Job:** you download statements from your banks and cards, or they arrive by email. Tallyman picks them up,
-works out any bank's format, proves each one adds up, imports it into one ledger, tells you what needs your
-attention (duplicate charges, price rises, new subscriptions, payment-redirection fraud, anything hostile),
-and quarantines what it cannot prove. Unattended, local, free.
+**Job:** you download statements from your banks and cards, and bills arrive by email. Tallyman picks them up,
+works out any bank's format, proves each statement adds up, imports it into one ledger, checks each bill's own
+arithmetic, matches transfers between your accounts, tells you what needs your attention (duplicate charges, price
+rises, new subscriptions, bills that overcharge, payment-redirection fraud, impersonation, anything hostile), lists
+the payments coming up (and writes them to a calendar file), and quarantines what it cannot prove, with the exact
+broken lines. Unattended, local, free.
 
 ## Stack and models
 
@@ -14,7 +16,7 @@ and quarantines what it cannot prove. Unattended, local, free.
 | Model | `qwen2.5-coder:3b` (Apache-2.0), local via Ollama or llama.cpp. **Free; statements never leave the machine** |
 | Model API | any OpenAI-compatible `/v1/chat/completions` endpoint (`TALLYMAN_LLM_BASE_URL`) |
 | Storage | SQLite ledger (agent connection restricted by an SQLite authorizer), JSON rule files |
-| Inputs | CSV/TSV (any common encoding/delimiter/decimal mark), XLSX (read with the stdlib), JSON, email (.eml) |
+| Inputs | CSV/TSV (any common encoding/delimiter/decimal mark), XLSX (read with the stdlib), JSON, text and HTML bills, email (.eml) |
 | Frameworks | none: the agent is a state machine in `tallyman/agent.py` |
 
 Development used Claude Code as the coding assistant. The agent itself uses only the local model above.
@@ -29,11 +31,17 @@ Development used Claude Code as the coding assistant. The agent itself uses only
                     3. model proposes a mapping  ─┐
                     4. proof-guided search around ┘ the model's hint (or alone if the model is down)
                     5. model again, told exactly which row broke
-          ─► verify: running balances and/or opening + Σ = closing, to the cent   ← the judge of 1-5
+          ─► verify: running balances, opening + Σ = closing, or the file's own stated total, to the cent  ← the judge of 1-5
+          ─► (not proven? a line-by-line health report of what is broken; never "held" if rows are broken)
           ─► dedupe (overlapping and repeated statements) ─► categorize (rules → keywords → model)
           ─► commit in ONE transaction (kill switch checked right before COMMIT)
           ─► learn: the proven layout becomes a rule; next time no model call
-          ─► file into archive/ · quarantine/ · held/  ─► report to the owner
+          ─► match transfers between your own accounts (same amount, opposite signs, within 4 days)
+          ─► file into archive/ · quarantine/ · held/ · ignored/  ─► report to the owner (+ upcoming.ics)
+
+ not a table? ─► visible vs hidden text (HTML comments, display:none, alt text...) ─► firewall
+          ─► bill check: items → subtotal → tax at its rate → total   ─► bill_checked / bill_mismatch
+          ─► otherwise: harmless → ignored · carries instructions → quarantined
 ```
 
 The model is used where judgment helps (unfamiliar layouts, payee categories) and never where arithmetic can
@@ -43,12 +51,14 @@ decide. A layout costs at most a couple of model calls the first time it is seen
 |---|---|
 | `agent.py` | the state machine, the single `tool()` gate, outcomes |
 | `verify.py` | the balance proof and its diagnostics |
+| `health.py` | line-by-line report of a broken statement (quotes, delimiters, columns, impossible dates, duplicate IDs, totals) |
+| `bills.py` | bill arithmetic (items, subtotal, tax rate, total) and encoding mismatches |
 | `mapping.py` | heuristics, model prompt, proof-guided search, applying a mapping |
 | `numbers.py` | amounts and dates as banks write them (strict grouping grammar, lakh, CR/DR, month names) |
-| `readers.py` | CSV/XLSX/JSON/EML readers, header and footer detection |
+| `readers.py` | CSV/XLSX/JSON/EML readers, header and footer detection, visible vs hidden HTML text |
 | `ledger.py` | SQLite schema, authorizer, snapshots, undo |
 | `rules.py` | learned format and payee rules (plain JSON) |
-| `insights.py` | categories and attention flags (duplicate charges, price changes, new subscriptions...) |
+| `insights.py` | categories, attention flags, transfer matching, recurring payments and the `.ics` calendar |
 | `firewall.py` | injection signatures, formula cells, payment-redirection fraud |
 | `policy.py` | capabilities, caps, preconditions |
 | `killswitch.py`, `audit.py`, `monitor.py` | stop, record, watch |
@@ -63,7 +73,7 @@ decide. A layout costs at most a couple of model calls the first time it is seen
 | llm | read | 6 calls, 30k tokens, $0.25 per delivery; sees only redacted samples and payee names |
 | commit_batch | write | passing balance proof or explicit owner approval; one transaction |
 | learn_format | write | passing balance proof |
-| learn_payees, write_report | write | |
+| learn_payees, write_report, link transfers | write | links are INSERT-only rows; nothing is updated |
 | move_file | write | only inbox → archive/, quarantine/, held/ |
 | send_report | write | owner address only |
 | delete, pay, transfer, change payee, send email, fetch URL, execute | forbidden | not implemented |
@@ -71,5 +81,6 @@ decide. A layout costs at most a couple of model calls the first time it is seen
 ## Outcomes
 
 `imported` (proven) · `already_imported` · `held` (no balances: waits for `tallyman approve`) ·
-`quarantined` (does not add up / not a statement / unsupported / crafted) · `stopped` (nothing committed) ·
-`failed` (logged; file left in place).
+`quarantined` (does not add up / broken rows / unsupported / carries instructions) · `bill_checked` ·
+`bill_mismatch` (both numbers reported, not recorded as owed) · `ignored` (harmless, nothing to import) ·
+`stopped` (nothing committed) · `failed` (logged; file left in place).

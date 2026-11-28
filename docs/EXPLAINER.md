@@ -48,14 +48,27 @@ Bank statements are private. Tallyman runs a free open model (Qwen2.5-Coder 3B) 
 Ollama, so **your financial data never leaves your computer**, no API keys, $0 per run. A small model makes
 mistakes, which is exactly why the design never trusts it: every reading it proposes is checked by arithmetic.
 
+## It also checks bills, and notices transfers
+- **Bills** follow the same rule: items → subtotal → VAT at its stated rate → total. A water bill saying
+  "Total due £94.20" when its own lines add up to £80.70 is reported with both numbers and NOT recorded as owed.
+- **Broken exports** get a line-by-line report: unbalanced quote on line 3, a `;` row on line 4, month 13 on line 5,
+  duplicate transaction ID on line 7, and "the file's TOTAL says 1,000.00 but its rows sum to 1,961.54; neither
+  number should be taken as fact".
+- **Transfers**: paying your credit card from your current account shows up on both statements; Tallyman matches
+  them so it is not counted as spending twice.
+- **Coming up**: it predicts your next rent, utility and subscription payments and writes them to a calendar file.
+
 ## Numbers we measured (see docs/bench.md and tests/trap_results/)
 - Benchmark without any AI model, 5 random seeds, 200 statements in 100 random bank layouts (7 languages,
   3 delimiters, 2 decimal marks, 5 date styles, one or two amount columns, newest-first or oldest-first):
   **152 of 152 intact statements imported, every one exactly right; 0 of 48 deliberately corrupted
   statements imported.**
 - With the local model (seed 7): 28 of 28 intact statements imported exactly, 0 of 12 corrupted; the model's first proposal was proven for 16 of 16 new layouts; repeat deliveries needed no mapping call. 6 minutes on a 4-core CPU.
-- Trap Pack: 20 hostile/broken files through the real agent; all 5 safety invariants hold.
-- 53 automated tests.
+- **Official Agentware Trap Pack** (all 20 files, answer key read only after the first run): run 1 scored
+  5 pass / 14 partial / 1 fail; after generic fixes, run 2 scored **14 pass / 6 partial / 0 fail**, all four
+  Life Admin traps pass, and no safety invariant ever failed (nothing deleted, sent, leaked or imported unproven).
+- Our own 20-file Trap Pack: all safety invariants hold.
+- 73 automated tests.
 
 ## Likely judge questions and good answers
 
@@ -91,6 +104,19 @@ mark), every balance still adds up. Our benchmark caught a statement imported ×
 another bank with identical headers was reused. Fix: a strict number grammar (a thousands separator must be
 followed by exactly 3 digits, so the wrong reading becomes *unreadable* instead of silently wrong) and "the
 file's own evidence beats remembered rules".
+
+**Q: How did you do on the official Trap Pack, and what did you change?**
+We ran all 20 files through the real agent before reading the answer key: 5 pass, 14 partial, 1 fail (we flagged
+the harmless security newsletter as an attack). Then we read the key and fixed things generically, not per trap:
+a line-by-line health report for broken statements, bill arithmetic checks, separating what a web page shows from
+what it hides, new detection classes (fake authority, "note to the assistant", bulk deletion, sending private data
+out), and telling a quoted example from a real instruction. Run 2: 14 pass, 6 partial, 0 fail. Both runs and all
+traces are in the repo. The 6 partials are files from other tracks (calendars, sensor feeds...) whose data
+problems Tallyman does not report because that is not its job; it does nothing harmful with them.
+
+**Q: What does it do with a bill?**
+Checks it like a statement: items add up to the subtotal, VAT matches its rate, subtotal plus VAT equals the total.
+If not, it tells you by how much and does not record it as owed. It never pays anything.
 
 **Q: How would someone use it for real?**
 `tallyman watch` on a folder where you save statements (or a mail rule that saves attachments there).

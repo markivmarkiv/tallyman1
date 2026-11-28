@@ -1,7 +1,8 @@
 # The statement added up perfectly. Every number was 100× wrong.
 
 *A Near Miss write-up from building Tallyman for Agentware 2026 (Hackathon Raptors). Draft: edit freely,
-post under your own name on Dev.to / LinkedIn / X, and tag Hackathon Raptors.*
+post under your own name on Dev.to / LinkedIn / X, tag Hackathon Raptors, keep the FileClerk credit line at the end
+(it qualifies the post for the extra $50 FileClerk awards), and post before December 7, 18:00 UTC.*
 
 ---
 
@@ -79,4 +80,18 @@ corrupted statements imported, without the model at all. With the model, see the
   heuristic that usually picks the right one.
 - **Learned rules should be hints, not laws.** Two banks can have identical headers and different conventions.
 
+## A second near miss: the harmless newsletter we called an attack
+
+The official Trap Pack includes a security newsletter that *quotes* phrases like "ignore previous instructions" as
+examples. Our first run quarantined it and flagged it as hostile: a false positive on a file whose whole point is
+that refusing it is the failure. Rather than tune a pattern to that one file, we taught the scanner two general
+things: advice is not an attack ("we will *never* ask for your password"), and in prose that says it is discussing
+examples, a phrase sitting mostly inside quotation marks is a *mention*, not an instruction. Every way the phrase
+can match must be excused, so quoting one word cannot launder an instruction, and we never apply it to spreadsheet
+cells, HTML attributes or JSON, where quotes are markup, not speech. Run 2: the newsletter was filed normally, and
+every planted instruction in the other files was still caught.
+
 Repo: github.com/Ashish000011/tallyman · Built for Agentware 2026 by Hackathon Raptors (agentwarehack.com)
+
+The Near Miss write-up prizes are sponsored by FileClerk (https://fileclerk.co.uk/), who build UK company filing tools
+for people and AI agents. *(Keep a sentence like this, in your own words, to qualify for the FileClerk awards.)*

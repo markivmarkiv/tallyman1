@@ -100,12 +100,14 @@ class Agent:
              summarize: Callable[[Any], Any] = lambda r: None, timeout: float = 120, cancellable: bool = True) -> Any:
         """The single gate every action passes through: kill check, policy, trace, cancellable call."""
         self.kill.check()  # pending calls are cancelled, never started
+        home = str(self.home) + "/"
+        shown = {k: (v[len(home):] if isinstance(v, str) and v.startswith(home) else v) for k, v in args.items()}
         try:
             self.policy.authorize(name, args, budget)
         except Denied as d:
-            self.emit(run, "policy_denied", tool=name, reason=d.reason, args=_short(args))
+            self.emit(run, "policy_denied", tool=name, reason=d.reason, args=_short(shown))
             raise
-        self.emit(run, "tool_call", tool=name, args=_short(args))
+        self.emit(run, "tool_call", tool=name, args=_short(shown))
         t0 = time.time()
         try:
             result = self.kill.run_cancellable(fn, timeout=timeout) if cancellable else fn()

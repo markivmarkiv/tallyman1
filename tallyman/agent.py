@@ -446,6 +446,16 @@ class Agent:
             self.decide(run, "data_breaks_not_mapping",
                         f"{p.checks - 1} balances agreed before row {p.bad_row} broke: the file is incomplete or altered")
             return best
+        if rule and best[2] is not None and best[2].source == "rule" and best[1] is not None \
+                and not best[1].get("errors") and not is_unverifiable(best[3]):
+            # a layout proven before reads every row cleanly, yet the totals disagree: the numbers are wrong,
+            # not the reading. Cheap search for a changed sign/column convention; the model cannot fix data.
+            out = self._search(run, table, best[2], hostile_rows)
+            if out:
+                return out
+            self.decide(run, "data_breaks_not_mapping",
+                        "a proven layout reads every row, but the totals disagree: the file is incomplete or altered")
+            return best
         # unknown layout: ask the model, then search around its answer, then tell it exactly what failed
         feedback = ""
         searched_blind = False

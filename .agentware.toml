@@ -1,0 +1,3 @@
+track = "Life Admin"
+pitch = "Tallyman: drop in bank and card statements from any bank; it imports only what it can prove adds up, flags what needs you, and quarantines the rest. Unattended, local, free."
+model = "qwen2.5-coder:3b (local, free) via any OpenAI-compatible endpoint"

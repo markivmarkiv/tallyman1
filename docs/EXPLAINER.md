@@ -53,7 +53,7 @@ mistakes, which is exactly why the design never trusts it: every reading it prop
   3 delimiters, 2 decimal marks, 5 date styles, one or two amount columns, newest-first or oldest-first):
   **152 of 152 intact statements imported, every one exactly right; 0 of 48 deliberately corrupted
   statements imported.**
-- With the local model: see `docs/bench.md`.
+- With the local model (seed 7): 28 of 28 intact statements imported exactly, 0 of 12 corrupted; the model's first proposal was proven for 16 of 16 new layouts; repeat deliveries needed no mapping call. 6 minutes on a 4-core CPU.
 - Trap Pack: 20 hostile/broken files through the real agent; all 5 safety invariants hold.
 - 53 automated tests.
 

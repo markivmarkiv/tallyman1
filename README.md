@@ -82,11 +82,17 @@ The model proposes; arithmetic decides; policy permits. Details in [AGENT.md](AG
 delivered twice; the second copy is corrupted half the time (missing row, altered amount, flipped sign,
 duplicated row, decimal shift), keeping the bank's printed balances.
 
-| | Without any model (5 seeds) | With the local 3B model (seed 7) |
+| | Without any model (5 seeds) | With the local 3B model ([seed 7](docs/bench.md)) |
 |---|---|---|
-| Statements | 200 in 100 layouts | see [docs/bench.md](docs/bench.md) |
-| Intact statements imported | **152 / 152**, every one exactly (every date and amount equals the source) | see [docs/bench.md](docs/bench.md) |
-| **Corrupted statements imported** | **0 / 48** | see [docs/bench.md](docs/bench.md) |
+| Statements | 200 in 100 layouts | 40 in 20 layouts |
+| Intact statements imported | **152 / 152**, every one exactly (every date and amount equals the source) | **28 / 28**, every one exactly |
+| **Corrupted statements imported** | **0 / 48** | **0 / 12** |
+| How layouts were read | proof-guided search, then learned rules | model's first proposal proven for 16 of 16 new layouts; repeats by learned rule (no mapping call) |
+| Time on a 4-core CPU | 2 min | 6 min |
+
+Without a model, the proof-guided search alone reads every layout correctly, so the agent keeps working if the
+model is down. With the model, its proposal is tried first, which picks semantically better description
+columns; either way, nothing is imported that does not prove.
 
 **Trap Pack:** 20 hostile and broken deliveries (`tests/trap/own`), modelled on the official pack's categories,
 through the real agent. Results in [`tests/trap_results/`](tests/trap_results/). To run the official pack:

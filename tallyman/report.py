@@ -1,0 +1,117 @@
+"""The owner's report: what came in, what was proven, what needs you. Markdown + HTML + an email in the outbox."""
+
+from __future__ import annotations
+
+import datetime as dt
+import html
+from email.message import EmailMessage
+from pathlib import Path
+
+from tallyman import ledger
+from tallyman.insights import money
+
+ICON = {"imported": "✅", "already_imported": "↩️", "held": "⏸️", "quarantined": "🛑", "stopped": "■", "failed": "❌"}
+ATTN = {"payment_redirect": "🚨", "hostile_text": "🛡️", "duplicate_charge": "⚠️", "price_change": "📈",
+        "new_subscription": "🆕", "large": "💸", "gap": "🕳️", "formula_cell": "🧪"}
+ORDER = ["payment_redirect", "hostile_text", "duplicate_charge", "gap", "price_change", "new_subscription", "large",
+         "formula_cell"]
+
+
+def build(results: list, db, llm_model: str, tokens: int, cost: float) -> str:
+    now = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    counts = {}
+    for r in results:
+        counts[r.outcome] = counts.get(r.outcome, 0) + 1
+    lines = [f"# Tallyman report · {now}", "",
+             " · ".join(f"{ICON.get(k, '')} {v} {k.replace('_', ' ')}" for k, v in counts.items()) or "Nothing new.", ""]
+    flags = [f for r in results for f in r.flags]
+    if flags:
+        lines += ["## Needs your attention", ""]
+        for f in sorted(flags, key=lambda f: ORDER.index(f.kind) if f.kind in ORDER else 99):
+            lines.append(f"- {ATTN.get(f.kind, '•')} {f.message}")
+        lines.append("")
+    lines += ["## Statements", "", "| File | Outcome | Account | New rows | Proof | Read by |", "|---|---|---|---|---|---|"]
+    for r in results:
+        proof = (r.proof or {}).get("detail", "") if r.outcome == "imported" else r.reason
+        read_by = {"rule": "learned rule (no model)", "heuristic": "built-in heuristics", "model": "model, then proven"}.get(
+            r.mapping_source, r.mapping_source or "-")
+        lines.append(f"| `{r.file}` | {ICON.get(r.outcome, '')} {r.outcome.replace('_', ' ')} | {r.account_name or '-'} "
+                     f"| {r.rows_new}{f' (+{r.rows_dup} already in ledger)' if r.rows_dup else ''} | {proof[:160]} | {read_by} |")
+    lines += ["", "## Balances (as proven by the latest statement)", "", "| Account | Kind | Balance | As of | Rows |",
+              "|---|---|---|---|---|"]
+    for a in ledger.summary(db):
+        bal = money(a["last_balance_cents"], a["currency"] or "") if a["last_balance_cents"] is not None else "-"
+        kind = "card (amount owed)" if a["kind"] == "liability" else "bank account"
+        lines.append(f"| {a['name']} | {kind} | {bal} | {a['last_date'] or '-'} | {a['n']} |")
+    q = [r for r in results if r.outcome in ("quarantined", "held")]
+    if q:
+        lines += ["", "## Not imported, and why", ""]
+        for r in q:
+            lines.append(f"- `{r.file}`: **{r.outcome}**. {r.reason}")
+    lines += ["", "---", f"Model: `{llm_model}` · {tokens} tokens · ${cost:.2f} · "
+              "Tallyman never moves money, deletes data, or acts on instructions found in files. "
+              "Every step is in `traces/`; undo any import with `tallyman undo <batch>`."]
+    return "\n".join(lines) + "\n"
+
+
+def to_html(md: str) -> str:
+    """Tiny markdown subset -> HTML (headings, lists, tables, code)."""
+    out, in_table, in_list = [], False, False
+    for line in md.splitlines():
+        esc = html.escape(line)
+        esc = __import__("re").sub(r"`([^`]+)`", r"<code>\1</code>", esc)
+        esc = __import__("re").sub(r"\*\*([^*]+)\*\*", r"<b>\1</b>", esc)
+        if line.startswith("|"):
+            cells = [c.strip() for c in esc.strip("|").split("|")]
+            if set("".join(cells)) <= set("-: "):
+                continue
+            tag = "th" if not in_table else "td"
+            if not in_table:
+                out.append("<table>")
+                in_table = True
+            out.append("<tr>" + "".join(f"<{tag}>{c}</{tag}>" for c in cells) + "</tr>")
+            continue
+        if in_table:
+            out.append("</table>")
+            in_table = False
+        if line.startswith("- "):
+            if not in_list:
+                out.append("<ul>")
+                in_list = True
+            out.append(f"<li>{esc[2:]}</li>")
+            continue
+        if in_list:
+            out.append("</ul>")
+            in_list = False
+        if line.startswith("## "):
+            out.append(f"<h2>{esc[3:]}</h2>")
+        elif line.startswith("# "):
+            out.append(f"<h1>{esc[2:]}</h1>")
+        elif line.strip() == "---":
+            out.append("<hr>")
+        elif line.strip():
+            out.append(f"<p>{esc}</p>")
+    if in_table:
+        out.append("</table>")
+    if in_list:
+        out.append("</ul>")
+    css = ("body{font:15px/1.5 system-ui,sans-serif;max-width:980px;margin:24px auto;padding:0 16px;color:#1f2328;"
+           "background:#fff}table{border-collapse:collapse;width:100%;margin:8px 0}td,th{border:1px solid #d0d7de;"
+           "padding:6px 8px;text-align:left;vertical-align:top}th{background:#f6f8fa}code{background:#eff1f3;"
+           "padding:1px 5px;border-radius:5px}h1{font-size:22px}h2{font-size:17px;margin-top:22px}"
+           "@media (prefers-color-scheme: dark){body{background:#0d1117;color:#e6edf3}td,th{border-color:#30363d}"
+           "th{background:#161b22}code{background:#30363d}}")
+    return f"<!doctype html><meta charset='utf-8'><title>Tallyman report</title><style>{css}</style>" + "\n".join(out)
+
+
+def outbox_email(md: str, owner: str, outbox: Path, stamp: str) -> Path:
+    msg = EmailMessage()
+    msg["From"] = "Tallyman <tallyman@localhost>"
+    msg["To"] = owner
+    msg["Subject"] = f"Tallyman: {md.splitlines()[2][:120]}"
+    msg.set_content(md)
+    msg.add_alternative(to_html(md), subtype="html")
+    outbox.mkdir(parents=True, exist_ok=True)
+    p = outbox / f"report-{stamp}.eml"
+    p.write_bytes(bytes(msg))
+    return p

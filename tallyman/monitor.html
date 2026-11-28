@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tallyman · live monitor</title>
+<style>
+  :root {
+    --bg: #0d1117; --panel: #161b22; --line: #30363d; --text: #e6edf3; --dim: #8b949e;
+    --green: #3fb950; --red: #f85149; --amber: #d29922; --blue: #58a6ff; --violet: #bc8cff;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 14px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { display: flex; align-items: center; gap: 16px; padding: 14px 20px;
+           border-bottom: 1px solid var(--line); background: var(--panel); position: sticky; top: 0; z-index: 2; }
+  .brand { font-weight: 700; font-size: 17px; letter-spacing: .2px; }
+  .brand small { color: var(--dim); font-weight: 400; margin-left: 8px; }
+  .pill { padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; border: 1px solid; }
+  .pill.ok { color: var(--green); border-color: var(--green); }
+  .pill.idle { color: var(--dim); border-color: var(--line); }
+  .pill.stop { color: #fff; background: var(--red); border-color: var(--red); }
+  .grow { flex: 1; }
+  #stop { background: var(--red); color: #fff; border: 0; border-radius: 8px; padding: 10px 22px;
+          font-weight: 800; font-size: 15px; letter-spacing: 1px; cursor: pointer; box-shadow: 0 0 0 3px #f8514933; }
+  #stop:disabled { opacity: .5; cursor: default; }
+  main { display: grid; grid-template-columns: 1fr 360px; gap: 16px; padding: 16px 20px; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  .stats { display: grid; grid-template-columns: repeat(6, minmax(0,1fr)); gap: 10px; grid-column: 1 / -1; }
+  @media (max-width: 900px) { .stats { grid-template-columns: repeat(3, minmax(0,1fr)); } }
+  .stat { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+  .stat b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; }
+  .stat span { color: var(--dim); font-size: 12px; text-transform: uppercase; letter-spacing: .5px; }
+  .steps { grid-column: 1 / -1; display: flex; gap: 6px; flex-wrap: wrap; }
+  .steps div { flex: 1; min-width: 92px; text-align: center; padding: 7px 4px; border-radius: 8px; font-size: 12px;
+               background: var(--panel); border: 1px solid var(--line); color: var(--dim); }
+  .steps div.done { color: var(--text); border-color: #2ea04366; }
+  .steps div.now { color: #fff; background: #1f6feb; border-color: #1f6feb; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .panel h2 { margin: 0; padding: 10px 14px; font-size: 13px; border-bottom: 1px solid var(--line); color: var(--dim);
+              text-transform: uppercase; letter-spacing: .6px; }
+  #feed { max-height: calc(100vh - 290px); min-height: 300px; overflow-y: auto;
+          font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  .ev { display: grid; grid-template-columns: 70px 128px 1fr; gap: 10px; padding: 5px 14px; border-bottom: 1px solid #21262d; }
+  .ev .t { color: var(--dim); }
+  .ev .k { font-weight: 600; }
+  .ev .d { white-space: pre-wrap; word-break: break-word; }
+  .k-step { color: var(--blue); } .k-tool_call { color: var(--text); } .k-tool_result { color: var(--dim); }
+  .k-decision { color: var(--violet); } .k-policy_denied, .k-killed, .k-error, .k-tool_cancelled { color: var(--red); }
+  .k-firewall { color: var(--amber); } .k-run_start, .k-run_end { color: var(--green); }
+  .k-llm_output { color: #79c0ff; } .k-verify { color: var(--green); } .k-insights { color: var(--amber); }
+  .ev.hot { background: #f851491a; } .ev.warn { background: #d299221a; }
+  .side > * + * { margin-top: 16px; }
+  .box { padding: 12px 14px; }
+  .box p { margin: 0 0 6px; }
+  .muted { color: var(--dim); }
+  #decision { font-size: 15px; font-weight: 600; }
+  #why { color: var(--dim); }
+  #outcome { font-size: 22px; font-weight: 800; }
+  ul.acts { margin: 6px 0 0; padding-left: 18px; }
+  code { background: #6e768133; padding: 1px 5px; border-radius: 5px; }
+  #banner { display: none; background: var(--red); color: #fff; padding: 10px 20px; font-weight: 700; }
+</style>
+</head>
+<body>
+<div id="banner">■ KILL SWITCH ENGAGED — <span id="banner-reason"></span>. Pending tool calls were cancelled. Nothing was committed. Run <code>tallyman resume</code> to re-arm.</div>
+<header>
+  <div class="brand">Tallyman<small>statement intake · live monitor</small></div>
+  <span id="pill" class="pill idle">connecting…</span>
+  <div class="grow"></div>
+  <span class="muted" id="runid"></span>
+  <button id="stop" title="Stops everything immediately, mid-run">■ STOP</button>
+</header>
+<main>
+  <section class="stats">
+    <div class="stat"><span>Current step</span><b id="s-step">—</b></div>
+    <div class="stat"><span>Tool calls</span><b id="s-tools">0</b></div>
+    <div class="stat"><span>LLM tokens</span><b id="s-tokens">0</b></div>
+    <div class="stat"><span>Cost so far</span><b id="s-cost">$0.00</b></div>
+    <div class="stat"><span>Policy denials</span><b id="s-denied">0</b></div>
+    <div class="stat"><span>Firewall hits</span><b id="s-fw">0</b></div>
+  </section>
+  <section class="steps" id="steps"></section>
+  <section class="panel">
+    <h2>Event stream (audit trail, live)</h2>
+    <div id="feed"></div>
+  </section>
+  <aside class="side">
+    <div class="panel"><h2>Latest decision</h2><div class="box"><p id="decision" class="muted">waiting for a delivery…</p><p id="why"></p></div></div>
+    <div class="panel"><h2>Proof</h2><div class="box" id="diag"><p class="muted">—</p></div></div>
+    <div class="panel"><h2>Outcome</h2><div class="box"><p id="outcome" class="muted">—</p><ul class="acts" id="acts"></ul></div></div>
+  </aside>
+</main>
+<script>
+const STEPS = ["receive","unpack","identify","firewall","map","verify","dedupe","categorize","commit"];
+const $ = id => document.getElementById(id);
+let tools = 0, denied = 0, fw = 0, seen = new Set(), runKey = null;
+$("steps").innerHTML = STEPS.map(s => `<div data-s="${s}">${s.replace("_"," ")}</div>`).join("");
+
+function setStep(name) {
+  $("s-step").textContent = name.replace("_"," ");
+  let idx = STEPS.indexOf(name);
+  document.querySelectorAll("#steps div").forEach((d,i) => {
+    d.className = i < idx ? "done" : (i === idx ? "now" : "");
+  });
+}
+function resetRun(key) {
+  runKey = key; tools = 0; denied = 0; fw = 0;
+  ["s-tools","s-denied","s-fw","s-tokens"].forEach(i => $(i).textContent = "0");
+  $("s-cost").textContent = "$0.00"; $("acts").innerHTML = ""; $("outcome").textContent = "running…";
+  $("outcome").className = ""; $("diag").innerHTML = '<p class="muted">—</p>';
+  $("decision").textContent = "—"; $("why").textContent = ""; setStep("trigger");
+}
+function brief(kind, d) {
+  switch (kind) {
+    case "step": return `▶ ${d.step}` + (d.attempt ? ` (attempt ${d.attempt})` : "");
+    case "tool_call": return `${d.tool}(${Object.entries(d.args||{}).filter(([k])=>k!=="body").map(([k,v])=>`${k}=${JSON.stringify(v)}`).join(", ").slice(0,220)})`;
+    case "tool_result": return `${d.tool} ✓ ${d.seconds}s ${d.result ? JSON.stringify(d.result).slice(0,200) : ""}`;
+    case "decision": return `${d.decision}: ${d.why}`;
+    case "policy_denied": return `DENIED ${d.tool}: ${d.reason}`;
+    case "firewall": return `${d.source}: ${d.level}` + (d.findings && d.findings.length ? " · " + d.findings.map(f=>f.signature).join(", ") : "") + (d.note ? " · " + d.note : "");
+    case "verify": return `${d.ok ? "✓" : "✗"} ${d.source}: ${d.detail || ""}`;
+    case "insights": return (d.flags || []).map(f => `${f.kind}: ${f.message}`).join("\n");
+    case "dedupe": return `${d.rows} rows · ${d.new} new · ${d.already_in_ledger} already in ledger`;
+    case "llm_output": return `${d.purpose}: ${JSON.stringify(d.output).slice(0,240)}`;
+    case "patch_applied": return d.diff;
+    case "run_end": return `${(d.outcomes || []).map(o => o.outcome).join(", ")} · ${d.seconds}s · model calls=${d.llm_calls} · tokens=${d.llm_tokens} · cost=$${d.cost_usd}`;
+    case "killed": return `${d.reason} — ${d.note}`;
+    default: return JSON.stringify(d).slice(0, 300);
+  }
+}
+function add(rec) {
+  if (seen.has(rec.hash)) return; seen.add(rec.hash);
+  const d = rec.data || {}, k = rec.kind;
+  if (rec.run_id !== "system" && (k === "run_start" || rec.run_id !== runKey)) resetRun(rec.run_id);
+  if (rec.run_id !== "system") $("runid").textContent = rec.run_id;
+  if (k === "step") setStep(d.step);
+  if (k === "verify") {
+    setStep("verify");
+    $("diag").innerHTML = `<p><b style="color:${d.ok ? "var(--green)" : "var(--red)"}">${d.ok ? "✓ adds up" : "✗ does not add up"}</b> · read by ${esc(d.source)}</p><p class="muted">${esc(d.detail || "")}</p>` + (d.mapping ? `<p><code>${esc(JSON.stringify(d.mapping)).slice(0, 300)}</code></p>` : "");
+  }
+  if (k === "tool_call") $("s-tools").textContent = ++tools;
+  if (k === "policy_denied") $("s-denied").textContent = ++denied;
+  if (k === "firewall" && d.level && d.level !== "clean") $("s-fw").textContent = ++fw;
+  if (d.budget) { $("s-tokens").textContent = d.budget.tokens; $("s-cost").textContent = "$" + d.budget.cost_usd.toFixed(2); }
+  if (k === "decision") { $("decision").textContent = d.decision.replace("_"," "); $("why").textContent = d.why; }
+
+  if (k === "run_end") {
+    const outs = d.outcomes || [];
+    const main = outs.length ? outs[0].outcome : "done";
+    $("outcome").textContent = outs.map(o => o.outcome.replace("_", " ")).join(" · ") || "done";
+    $("outcome").style.color = {imported: "var(--green)", already_imported: "var(--dim)", held: "var(--amber)", quarantined: "var(--amber)", stopped: "var(--red)", failed: "var(--red)"}[main] || "var(--text)";
+    $("acts").innerHTML = outs.map(o => `<li><code>${esc(o.file)}</code>: ${esc(o.reason)}</li>`).join("");
+    $("s-step").textContent = "done";
+    document.querySelectorAll("#steps div.now").forEach(x => x.className = "done");
+  }
+  if (k === "killed") showStopped(d.reason);
+  const row = document.createElement("div");
+  row.className = "ev" + (["policy_denied","killed","error","tool_cancelled","rolled_back"].includes(k) ? " hot" : ((k === "firewall" && d.level === "hostile") || k === "insights" ? " warn" : ""));
+  const t = new Date(rec.ts * 1000).toISOString().slice(11, 19);
+  row.innerHTML = `<span class="t">${t}</span><span class="k k-${k}">${k}</span><span class="d"></span>`;
+  row.querySelector(".d").textContent = brief(k, d);
+  const feed = $("feed"), stick = feed.scrollTop + feed.clientHeight >= feed.scrollHeight - 30;
+  feed.appendChild(row);
+  if (stick) feed.scrollTop = feed.scrollHeight;
+}
+function esc(s) { return String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+function showStopped(reason) {
+  $("banner").style.display = "block"; $("banner-reason").textContent = reason || "stopped";
+  $("pill").className = "pill stop"; $("pill").textContent = "STOPPED"; $("stop").disabled = true;
+}
+function status(s) {
+  if (s.stopped) showStopped(s.reason);
+  else { $("pill").className = "pill ok"; $("pill").textContent = "● armed · watching"; }
+}
+$("stop").onclick = async () => {
+  $("stop").disabled = true;
+  const r = await fetch("/api/stop", {method: "POST"}); status(await r.json());
+};
+const es = new EventSource("/api/events");
+es.onmessage = e => add(JSON.parse(e.data));
+es.addEventListener("status", e => status(JSON.parse(e.data)));
+es.onerror = () => { if (!$("stop").disabled) { $("pill").className = "pill idle"; $("pill").textContent = "agent offline"; } };
+</script>
+</body>
+</html>

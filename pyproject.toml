@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tallyman"
+version = "0.1.0"
+description = "Imports bank and card statements unattended, but only what it can prove adds up."
+readme = "README.md"
+license = {text = "MIT"}
+requires-python = ">=3.10"
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=7"]
+
+[project.scripts]
+tallyman = "tallyman.cli:main"
+
+[tool.setuptools]
+packages = ["tallyman"]
+
+[tool.setuptools.package-data]
+tallyman = ["monitor.html"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["tests", "."]

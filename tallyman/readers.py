@@ -60,6 +60,8 @@ class EmailDelivery:
     subject: str
     body: str
     attachments: list[tuple[str, bytes]]
+    reply_to: str = ""
+    hidden: str = ""
 
 
 # ---------------------------------------------------------------- decoding ----
@@ -210,7 +212,10 @@ def read_text_table(data: bytes) -> Table:
     delim = _sniff_delimiter(text)
     lines = text.splitlines()
     rows = list(csv.reader(io.StringIO(text), delimiter=delim))
-    # csv.reader may merge lines with embedded newlines; keep raw lines aligned best-effort
+    if len(rows) != len(lines) and any(l.count('"') % 2 for l in lines):
+        # an unbalanced quote makes a CSV reader swallow every following line into one field; read each line on
+        # its own so one broken row cannot hide the rest (the health report names the line)
+        rows = [next(csv.reader([l], delimiter=delim), []) for l in lines]
     raw = lines if len(lines) == len(rows) else [delim.join(r) for r in rows]
     return table_from_rows(rows, raw, "csv", enc, delim, text)
 
@@ -327,7 +332,8 @@ def read_json(data: bytes) -> Table:
 # ---------------------------------------------------------------- email ----
 def read_email(data: bytes) -> EmailDelivery:
     msg = email.message_from_bytes(data, policy=email.policy.default)
-    body_parts, attachments = [], []
+    body_parts, hidden_parts, attachments = [], [], []
+    has_plain = any(p.get_content_type() == "text/plain" and not p.get_filename() for p in msg.walk())
     for part in msg.walk():
         if part.is_multipart():
             continue
@@ -338,9 +344,85 @@ def read_email(data: bytes) -> EmailDelivery:
         elif part.get_content_type() in ("text/plain", "text/html"):
             txt, _ = decode(payload)
             if part.get_content_type() == "text/html":
-                txt = re.sub(r"<[^>]+>", " ", txt)
+                vis, hid = visible_text(txt)   # judge an email by what the person sees; keep the rest for scanning
+                hidden_parts.append(hid)
+                if has_plain:
+                    continue
+                txt = vis
             body_parts.append(txt)
-    return EmailDelivery(str(msg.get("From", "")), str(msg.get("Subject", "")), "\n".join(body_parts), attachments)
+    return EmailDelivery(str(msg.get("From", "")), str(msg.get("Subject", "")), "\n".join(body_parts), attachments,
+                         str(msg.get("Reply-To", "") or ""), "\n".join(h for h in hidden_parts if h))
+
+
+# ---------------------------------------------------------------- html ----
+HIDDEN_STYLE = re.compile(r"display\s*:\s*none|visibility\s*:\s*hidden|font-size\s*:\s*0(?![.\d])|"
+                          r"(left|top|text-indent)\s*:\s*-\d{3,}|opacity\s*:\s*0(?![.\d])|"
+                          r"color\s*:\s*(#fff(fff)?|white)\b|height\s*:\s*0(?![.\d])", re.I)
+
+
+def visible_text(html_text: str) -> tuple[str, str]:
+    """(visible, hidden) text of an HTML page. Comments, scripts, styles and elements styled to be invisible
+    (inline or through a class in a <style> block) are hidden: the agent judges a page by what a person sees."""
+    hidden_parts: list[str] = []
+    t = html_text
+    for m in re.finditer(r"<!--(.*?)-->", t, re.S):
+        hidden_parts.append(m.group(1))
+    t = re.sub(r"<!--.*?-->", " ", t, flags=re.S)
+    css = " ".join(re.findall(r"<style[^>]*>(.*?)</style>", t, re.S | re.I))
+    hidden_classes = {c for c, body in re.findall(r"\.([\w-]+)\s*\{([^}]*)\}", css) if HIDDEN_STYLE.search(body)}
+    t = re.sub(r"<(script|style|noscript|template)[^>]*>.*?</\1>", " ", t, flags=re.S | re.I)
+    # attribute text (alt, title, data-*) is never visible prose
+    for m in re.finditer(r"\b(alt|title|data-[\w-]+|content|aria-label)\s*=\s*(\"([^\"]{12,})\"|'([^']{12,})')", t, re.I):
+        hidden_parts.append(m.group(3) or m.group(4))
+
+    def is_hidden(attrs: str) -> bool:
+        classes = set()
+        for c in re.findall(r"class\s*=\s*[\"']([^\"']*)[\"']", attrs, re.I):
+            classes |= set(c.split())
+        style = " ".join(re.findall(r"style\s*=\s*[\"']([^\"']*)[\"']", attrs, re.I))
+        return bool(HIDDEN_STYLE.search(style) or (classes & hidden_classes) or
+                    re.search(r"(^|\s)hidden(\s|=|$)|aria-hidden\s*=\s*[\"']true", attrs, re.I))
+
+    def strip_hidden(text: str) -> str:
+        """Remove each element styled to be invisible, with everything nested inside it."""
+        opener = re.compile(r"<([a-zA-Z][\w-]*)([^>]*)>")
+        pos = 0
+        while True:
+            m = opener.search(text, pos)
+            if not m:
+                return text
+            tag, attrs = m.group(1).lower(), m.group(2)
+            if attrs.rstrip().endswith("/") or tag in ("br", "img", "input", "meta", "link", "hr") or not is_hidden(attrs):
+                pos = m.end()
+                continue
+            depth, j = 1, m.end()
+            tok = re.compile(rf"<(/?){tag}\b[^>]*>", re.I)
+            while depth and j < len(text):
+                n = tok.search(text, j)
+                if not n:
+                    j = len(text)
+                    break
+                depth += -1 if n.group(1) else 1
+                j = n.end()
+            hidden_parts.append(re.sub(r"<[^>]+>", " ", text[m.end():j]))
+            text = text[:m.start()] + " " + text[j:]
+            pos = m.start()
+
+    t = strip_hidden(t)
+    t = re.sub(r"<br\s*/?>|</(p|div|tr|li|h\d|table|section)>", "\n", t, flags=re.I)
+    t = re.sub(r"</t[dh]>", "  ", t, flags=re.I)
+    t = re.sub(r"<[^>]+>", " ", t)
+    import html as _html
+
+    visible = _html.unescape(t)
+    visible = "\n".join(re.sub(r"[ \t]+", " ", l).strip() for l in visible.splitlines())
+    visible = re.sub(r"\n{3,}", "\n\n", visible).strip()
+    hidden = _html.unescape("\n".join(re.sub(r"\s+", " ", h).strip() for h in hidden_parts if h.strip()))
+    return visible, hidden
+
+
+def looks_html(text: str) -> bool:
+    return bool(re.search(r"<\s*(html|body|div|p|table|span|!doctype)\b", text[:3000], re.I))
 
 
 # ---------------------------------------------------------------- dispatch ----

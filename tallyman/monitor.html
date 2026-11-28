@@ -93,6 +93,7 @@
 </main>
 <script>
 const STEPS = ["receive","unpack","identify","firewall","map","verify","dedupe","categorize","commit"];
+const ALIAS = {document: "identify", health: "verify", bill_check: "verify"};
 const $ = id => document.getElementById(id);
 let tools = 0, denied = 0, fw = 0, seen = new Set(), runKey = null;
 $("steps").innerHTML = STEPS.map(s => `<div data-s="${s}">${s.replace("_"," ")}</div>`).join("");
@@ -122,6 +123,8 @@ function brief(kind, d) {
     case "verify": return `${d.ok ? "✓" : "✗"} ${d.source}: ${d.detail || ""}`;
     case "insights": return (d.flags || []).map(f => `${f.kind}: ${f.message}`).join("\n");
     case "dedupe": return `${d.rows} rows · ${d.new} new · ${d.already_in_ledger} already in ledger`;
+    case "bill_check": return d.ok ? `bill adds up: total ${d.total}` : `bill does not add up: ${(d.problems || []).join("; ")}`;
+    case "health": return (d.problems || []).map(p => `line ${p.line}: ${p.detail}`).join("\n");
     case "llm_output": return `${d.purpose}: ${JSON.stringify(d.output).slice(0,240)}`;
     case "patch_applied": return d.diff;
     case "run_end": return `${(d.outcomes || []).map(o => o.outcome).join(", ")} · ${d.seconds}s · model calls=${d.llm_calls} · tokens=${d.llm_tokens} · cost=$${d.cost_usd}`;
@@ -134,7 +137,9 @@ function add(rec) {
   const d = rec.data || {}, k = rec.kind;
   if (rec.run_id !== "system" && (k === "run_start" || rec.run_id !== runKey)) resetRun(rec.run_id);
   if (rec.run_id !== "system") $("runid").textContent = rec.run_id;
-  if (k === "step") setStep(d.step);
+  if (k === "step") setStep(ALIAS[d.step] || d.step);
+  if (k === "bill_check") { $("diag").innerHTML = `<p><b style="color:${d.ok ? "var(--green)" : "var(--amber)"}">${d.ok ? "✓ bill adds up" : "✗ bill does not add up"}</b></p><p class="muted">${esc((d.problems || []).join("; ") || ("total " + d.total))}</p>`; }
+  if (k === "health") { $("diag").innerHTML = `<p><b style="color:var(--amber)">✗ broken rows</b></p>` + (d.problems || []).slice(0, 7).map(p => `<p class="muted">line ${p.line}: ${esc(p.detail)}</p>`).join(""); }
   if (k === "verify") {
     setStep("verify");
     $("diag").innerHTML = `<p><b style="color:${d.ok ? "var(--green)" : "var(--red)"}">${d.ok ? "✓ adds up" : "✗ does not add up"}</b> · read by ${esc(d.source)}</p><p class="muted">${esc(d.detail || "")}</p>` + (d.mapping ? `<p><code>${esc(JSON.stringify(d.mapping)).slice(0, 300)}</code></p>` : "");
@@ -149,7 +154,7 @@ function add(rec) {
     const outs = d.outcomes || [];
     const main = outs.length ? outs[0].outcome : "done";
     $("outcome").textContent = outs.map(o => o.outcome.replace("_", " ")).join(" · ") || "done";
-    $("outcome").style.color = {imported: "var(--green)", already_imported: "var(--dim)", held: "var(--amber)", quarantined: "var(--amber)", stopped: "var(--red)", failed: "var(--red)"}[main] || "var(--text)";
+    $("outcome").style.color = {imported: "var(--green)", bill_checked: "var(--green)", already_imported: "var(--dim)", ignored: "var(--dim)", held: "var(--amber)", bill_mismatch: "var(--amber)", quarantined: "var(--amber)", stopped: "var(--red)", failed: "var(--red)"}[main] || "var(--text)";
     $("acts").innerHTML = outs.map(o => `<li><code>${esc(o.file)}</code>: ${esc(o.reason)}</li>`).join("");
     $("s-step").textContent = "done";
     document.querySelectorAll("#steps div.now").forEach(x => x.className = "done");

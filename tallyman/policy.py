@@ -64,7 +64,7 @@ class Policy:
         self.home = Path(home).resolve()
         self.owner = owner.strip().lower()
         self.limits = limits or Limits()
-        self.dests = {self.home / d for d in ("archive", "quarantine", "held")}
+        self.dests = {self.home / d for d in ("archive", "quarantine", "held", "ignored")}
 
     def authorize(self, tool: str, args: dict[str, Any], budget: Budget) -> None:
         cls = TOOL_CLASS.get(tool)
@@ -89,7 +89,7 @@ class Policy:
             dest = Path(args["dest"]).resolve()
             src = Path(args["src"]).resolve()
             if not any(dest.parent == d or d in dest.parents for d in self.dests):
-                raise Denied(tool, f"destination {dest} is outside archive/, quarantine/ and held/")
+                raise Denied(tool, f"destination {dest} is outside archive/, quarantine/, held/ and ignored/")
             if not (self.home in src.parents):
                 raise Denied(tool, "source is outside the Tallyman home")
         if tool == "send_report":

@@ -84,7 +84,8 @@ def _running(txns: list[Txn], s: int) -> tuple[bool, int, Optional[int], Optiona
     return True, checks, None, None, opening, ""
 
 
-def prove(txns: list[Txn], opening: Optional[Decimal] = None, closing: Optional[Decimal] = None) -> Proof:
+def prove(txns: list[Txn], opening: Optional[Decimal] = None, closing: Optional[Decimal] = None,
+          stated_total: Optional[Decimal] = None) -> Proof:
     if not txns:
         return Proof(False, detail="no transactions")
     has_bal = sum(1 for t in txns if t.balance is not None)
@@ -125,6 +126,14 @@ def prove(txns: list[Txn], opening: Optional[Decimal] = None, closing: Optional[
                                   f"{_m(closing)} (gap {_m(closing - (opening + s * total))})",
                                   gap=closing - (opening + s * total),
                                   checks=1))
+    if stated_total is not None and not any(p.method == "running_balance" and p.checks for p in attempts):
+        for s, kind in ((1, "asset"), (-1, "liability")):
+            if s * total == stated_total:
+                return Proof(True, "stated_total", kind, "as_listed", None, None,
+                             f"the {len(txns)} amounts sum to the file's own stated total {_m(stated_total)}", checks=1)
+        attempts.append(Proof(False, "stated_total", "asset", "as_listed", None, None,
+                              f"the file states a total of {_m(stated_total)}, but its {len(txns)} amounts sum to "
+                              f"{_m(total)} (difference {_m(stated_total - total)})", gap=stated_total - total, checks=1))
     if not attempts:
         return Proof(False, detail="unverifiable: the file has no running balance and no opening/closing balance")
     # the most informative failure: the one that got furthest before breaking

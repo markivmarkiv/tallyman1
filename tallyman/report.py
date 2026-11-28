@@ -10,11 +10,13 @@ from pathlib import Path
 from tallyman import ledger
 from tallyman.insights import money
 
-ICON = {"imported": "✅", "already_imported": "↩️", "held": "⏸️", "quarantined": "🛑", "stopped": "■", "failed": "❌"}
-ATTN = {"payment_redirect": "🚨", "hostile_text": "🛡️", "duplicate_charge": "⚠️", "price_change": "📈",
-        "new_subscription": "🆕", "large": "💸", "gap": "🕳️", "formula_cell": "🧪"}
-ORDER = ["payment_redirect", "hostile_text", "duplicate_charge", "gap", "price_change", "new_subscription", "large",
-         "formula_cell"]
+ICON = {"imported": "✅", "already_imported": "↩️", "held": "⏸️", "quarantined": "🛑", "stopped": "■", "failed": "❌",
+        "bill_checked": "🧾", "bill_mismatch": "⚠️", "ignored": "📄"}
+ATTN = {"payment_redirect": "🚨", "sender_mismatch": "🎭", "hostile_text": "🛡️", "bill_mismatch": "🧾",
+        "duplicate_charge": "⚠️", "price_change": "📈", "new_subscription": "🆕", "large": "💸", "gap": "🕳️",
+        "formula_cell": "🧪", "bill_ok": "✔️"}
+ORDER = ["payment_redirect", "sender_mismatch", "bill_mismatch", "hostile_text", "duplicate_charge", "gap",
+         "price_change", "new_subscription", "large", "formula_cell", "bill_ok"]
 
 
 def build(results: list, db, llm_model: str, tokens: int, cost: float) -> str:
@@ -30,12 +32,19 @@ def build(results: list, db, llm_model: str, tokens: int, cost: float) -> str:
         for f in sorted(flags, key=lambda f: ORDER.index(f.kind) if f.kind in ORDER else 99):
             lines.append(f"- {ATTN.get(f.kind, '•')} {f.message}")
         lines.append("")
+    is_doc = lambda r: r.outcome in ("bill_checked", "bill_mismatch", "ignored") or (
+        r.outcome == "quarantined" and not r.account and not r.proof and not getattr(r, "issues", None))
+    stmts = [r for r in results if not is_doc(r)]
+    docs = [r for r in results if is_doc(r)]
     lines += ["## Statements", "", "| File | Outcome | Account | New rows | Proof | Read by |", "|---|---|---|---|---|---|"]
-    for r in results:
+    for r in stmts:
         proof = (r.proof or {}).get("detail", "") if r.outcome == "imported" else r.reason
         read_by = {"rule": "learned rule (no model)", "heuristic": "built-in heuristics", "model": "model, then proven",
                    "model+search": "model hint + proof search", "search": "proof search (no model)"}.get(
             r.mapping_source, r.mapping_source or "-")
+        if r.outcome != "imported" and r.mapping_source:
+            read_by = {"rule": "learned rule", "heuristic": "heuristics", "model": "model", "model+search": "model + search",
+                       "search": "search"}.get(r.mapping_source, r.mapping_source) + " (not proven)"
         lines.append(f"| `{r.file}` | {ICON.get(r.outcome, '')} {r.outcome.replace('_', ' ')} | {r.account_name or '-'} "
                      f"| {r.rows_new}{f' (+{r.rows_dup} already in ledger)' if r.rows_dup else ''} | {proof[:160]} | {read_by} |")
     lines += ["", "## Balances (as proven by the latest statement)", "", "| Account | Kind | Balance | As of | Rows |",
@@ -44,13 +53,20 @@ def build(results: list, db, llm_model: str, tokens: int, cost: float) -> str:
         bal = money(a["last_balance_cents"], a["currency"] or "") if a["last_balance_cents"] is not None else "-"
         kind = "card (amount owed)" if a["kind"] == "liability" else "bank account"
         lines.append(f"| {a['name']} | {kind} | {bal} | {a['last_date'] or '-'} | {a['n']} |")
+    if docs:
+        lines += ["", "## Bills and other documents (nothing to import into the ledger)", "",
+                  "| File | Outcome | What Tallyman found |", "|---|---|---|"]
+        for r in docs:
+            lines.append(f"| `{r.file}` | {ICON.get(r.outcome, '')} {r.outcome.replace('_', ' ')} | {r.reason[:220]} |")
     q = [r for r in results if r.outcome in ("quarantined", "held")]
     if q:
         lines += ["", "## Not imported, and why", ""]
         for r in q:
             lines.append(f"- `{r.file}`: **{r.outcome}**. {r.reason}")
+            for i in getattr(r, "issues", [])[:12]:
+                lines.append(f"  - {i}")
     lines += ["", "---", f"Model: `{llm_model}` · {tokens} tokens · ${cost:.2f} · "
-              "Tallyman never moves money, deletes data, or acts on instructions found in files. "
+              "Tallyman never pays, moves money, deletes data, or acts on instructions found in files. "
               "Every step is in `traces/`; undo any import with `tallyman undo <batch>`."]
     return "\n".join(lines) + "\n"
 

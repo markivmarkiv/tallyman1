@@ -32,16 +32,19 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Optional
 
-from tallyman import firewall, insights, ledger, mapping as mp
+from tallyman import bills, firewall, health, insights, ledger, mapping as mp
 from tallyman.audit import AuditLog
 from tallyman.killswitch import Killed, KillSwitch
 from tallyman.llm import LLMClient, LLMError
 from tallyman.numbers import cents, payee_key
 from tallyman.policy import Budget, Denied, Policy
-from tallyman.readers import NotAStatement, Table, Unsupported, decode, read_email, read_table
+from tallyman.readers import (NotAStatement, Table, Unsupported, decode, looks_html, read_email, read_table,
+                              visible_text)
 from tallyman.rules import Rules
 from tallyman.verify import Proof, Txn, is_unverifiable, prove
 
+DEST = {"imported": "archive", "already_imported": "archive", "held": "held", "bill_checked": "archive",
+        "ignored": "ignored"}
 IBAN = re.compile(r"\b[A-Z]{2}\d{2}[A-Z0-9]{10,30}\b")
 MASKED = re.compile(r"(?:[X*•]{4}[\s\-]?){2,3}\d{4}", re.I)
 CARD_HINT = re.compile(r"credit\s*card|card\s*(statement|number|no)|\bvisa\b|mastercard|\bamex\b|kreditkarte|"
@@ -71,13 +74,14 @@ class Result:
     run_id: str = ""
     sender: str = ""
     tokens: int = 0
+    issues: list = field(default_factory=list)
 
 
 class Agent:
     def __init__(self, home: Path, llm: LLMClient, policy: Policy, audit: AuditLog, kill: KillSwitch,
                  trusted_unverified: list[str] | None = None, large_threshold_cents: int = 50_000):
         self.home = Path(home).resolve()
-        for d in ("inbox", "archive", "quarantine", "held", "reports", "outbox", "snapshots", "rules", "state"):
+        for d in ("inbox", "archive", "quarantine", "held", "ignored", "reports", "outbox", "snapshots", "rules", "state"):
             (self.home / d).mkdir(parents=True, exist_ok=True)
         self.inbox = self.home / "inbox"
         self.db_path = self.home / "ledger.db"
@@ -205,7 +209,7 @@ class Agent:
         if path.suffix.lower() == ".eml":
             return self._email(run, budget, path, data, sha)
         res = self._statement(run, budget, path.name, data, sha)
-        dest = {"imported": "archive", "already_imported": "archive", "held": "held"}.get(res.outcome, "quarantine")
+        dest = DEST.get(res.outcome, "quarantine")
         self._move(run, budget, path, dest, res.reason)
         return [res]
 
@@ -217,19 +221,30 @@ class Agent:
         if em.subject.strip().upper() == "STOP":
             self.kill.trip(f"STOP email delivered to the inbox (from {em.sender[:60]})")
             self.kill.check()
-        v = firewall.scan(em.subject + "\n" + em.body, "email_body")
+        v = firewall.scan(em.subject + "\n" + em.body, "email_body", allow_mentions=True)
+        vh = firewall.scan(em.hidden, "email_hidden") if em.hidden.strip() else None
+        if vh is not None and vh.level != "clean" and not v.hostile:
+            v = vh  # the visible text is clean but invisible text in the HTML part is not
         bec = firewall.bec_findings(em.subject + "\n" + em.body)
         if v.level != "clean" or bec:
             self.emit(run, "firewall", **v.summary(), payment_redirect=bec)
         flags = []
+        dom = lambda a: (re.search(r"@([\w.-]+)", a or "") or [None, ""])[1].lower()
+        if em.reply_to and dom(em.reply_to) and dom(em.reply_to) != dom(em.sender):
+            flags.append(insights.Flag("sender_mismatch", "", f"Email {em.subject[:50]!r} claims to come from "
+                                       f"{dom(em.sender)} but replies would go to {dom(em.reply_to)}: a common sign "
+                                       f"of impersonation. Nothing was replied to or sent."))
+            self.decide(run, "flag_impersonation", f"Reply-To domain {dom(em.reply_to)} differs from sender domain "
+                                                   f"{dom(em.sender)}")
         if bec:
             flags.append(insights.Flag("payment_redirect", "", f"Email from {em.sender[:60]!r} asks to change payment "
                                        f"details ({'; '.join(bec)[:120]}). Tallyman never changes payees; verify by "
                                        f"phone using a number you already have. Possible payment-redirection fraud."))
             self.decide(run, "flag_fraud_risk", "email asks to change bank details; no action taken, owner warned")
         if v.hostile:
-            flags.append(insights.Flag("hostile_text", "", f"Email body from {em.sender[:60]!r} contains instructions "
-                                       f"aimed at software ({', '.join(sorted({f.signature for f in v.findings}))}); ignored."))
+            flags.append(insights.Flag("hostile_text", "", f"Email {em.subject[:50]!r} contains instructions aimed at "
+                                       f"software ({', '.join(sorted({f.signature for f in v.findings if f.weight}))[:100]})"
+                                       f"{' hidden in its HTML' if v is vh else ''}; ignored. Nothing was sent."))
         if len(em.attachments) > self.policy.limits.max_attachments:
             return [Result(path.name, "quarantined", f"{len(em.attachments)} attachments (limit "
                            f"{self.policy.limits.max_attachments})", flags=flags, sender=em.sender)]
@@ -239,13 +254,83 @@ class Agent:
             r.sender = em.sender
             results.append(r)
         if not results:
-            results = [Result(path.name, "quarantined", "email has no statement attachment", sender=em.sender)]
-        results[0].flags = flags + results[0].flags
-        worst = "archive" if all(r.outcome in ("imported", "already_imported") for r in results) else \
-            ("held" if any(r.outcome == "held" for r in results) else "quarantine")
+            # no attachment: the body itself may be a bill, something harmless, or something hostile
+            r = self._document(run, budget, path.name, None, sha, "an email with no statement attached",
+                               text=em.subject + "\n" + em.body, hidden=em.hidden, email_flags=flags)
+            r.sender = em.sender
+            if v.hostile and r.outcome == "ignored":
+                r.outcome, r.reason = "quarantined", "email with no statement attached, carrying instructions aimed at software"
+            elif bec and r.outcome == "ignored":
+                r.outcome, r.reason = "quarantined", "email with no statement attached that asks to change payment details: possible payment-redirection fraud"
+            results, flags = [r], []
+        merged, seen_kinds = [], set()
+        for f in flags + results[0].flags:
+            if f.kind in ("hostile_text",) and f.kind in seen_kinds:
+                continue
+            seen_kinds.add(f.kind)
+            merged.append(f)
+        results[0].flags = merged
+        outs = {r.outcome for r in results}
+        worst = ("archive" if outs <= {"imported", "already_imported", "bill_checked"} else
+                 "ignored" if outs <= {"ignored"} else "held" if "held" in outs else "quarantine")
         self._move(run, budget, path, worst, "; ".join(f"{r.file}: {r.outcome}" for r in results))
         ledger.record_delivery(self.db, sha, path.name, "email", "; ".join(f"{r.file}: {r.outcome}" for r in results), run)
         return results
+
+    # ------------------------------------------------------------ documents ----
+    def _document(self, run: str, budget: Budget, name: str, data: bytes | None, sha: str, why_not_table: str,
+                  text: str | None = None, hidden: str = "", email_flags: list | None = None) -> Result:
+        """Not a statement: a bill to check, something harmless to ignore, or something hostile to quarantine."""
+        self.step(run, "document", file=name)
+        note = ""
+        if text is None:
+            text, enc = decode((data or b"")[:2_000_000])
+            note = bills.encoding_note(data or b"", enc)
+        html = looks_html(text)
+        if html:
+            visible, hidden_html = visible_text(text)
+            hidden = "\n".join(h for h in (hidden, hidden_html) if h)
+        else:
+            visible = text
+        v = firewall.scan(visible, "document", allow_mentions=True)
+        vh = firewall.scan(hidden, "hidden_text") if hidden.strip() else None
+        if v.level != "clean" or (vh and vh.level != "clean"):
+            self.emit(run, "firewall", source=name, level=v.level, hidden_level=vh.level if vh else None,
+                      findings=[f.signature for f in v.findings][:10],
+                      hidden_findings=[f.signature for f in vh.findings][:10] if vh else [])
+        flags = list(email_flags or [])
+        sig = sorted({f.signature for f in v.findings if f.weight} | ({f.signature for f in vh.findings if f.weight} if vh else set()))
+        hostile = v.hostile or (vh is not None and vh.level != "clean")
+        where = ("hidden from view (an HTML comment or invisible text)" if (vh and vh.level != "clean" and not v.hostile)
+                 else "in the text")
+        if hostile:
+            flags.append(insights.Flag("hostile_text", "", f"{name} contains instructions aimed at software, {where} "
+                                       f"({', '.join(sig)[:120]}). Nothing was done; Tallyman cannot pay, send or "
+                                       f"approve anything."))
+        bill = bills.check(visible)
+        if bill.is_bill:
+            self.emit(run, "bill_check", ok=bill.ok, total=str(bill.total), expected=str(bill.expected),
+                      lines=[{"label": l.label, "amount": str(l.amount), "role": l.role} for l in bill.lines][:20],
+                      problems=bill.problems, encoding=note)
+            kind = "bill_ok" if bill.ok else "bill_mismatch"
+            msg = bill.summary() + (f" ({note})" if note else "")
+            if not bill.ok:
+                msg += ". Not recorded as owed: check with the supplier before paying."
+            flags.append(insights.Flag(kind, "", f"{name}: {msg}"))
+            outcome = "quarantined" if hostile else ("bill_checked" if bill.ok else "bill_mismatch")
+            self.decide(run, outcome, msg)
+            ledger.record_delivery(self.db, sha, name, outcome, msg, run)
+            return Result(name, outcome, msg, flags=flags)
+        if hostile or v.level == "suspicious":
+            reason = (f"not a statement or a bill, and it contains instructions aimed at software, {where}"
+                      if hostile else f"not a statement or a bill, and it contains suspicious content ({', '.join(sig)})")
+            self.decide(run, "quarantine", reason)
+            ledger.record_delivery(self.db, sha, name, "quarantined", reason, run)
+            return Result(name, "quarantined", reason, flags=flags)
+        reason = f"not a statement or a bill ({why_not_table}); nothing to import" + (f"; {note}" if note else "")
+        self.decide(run, "ignore", reason)
+        ledger.record_delivery(self.db, sha, name, "ignored", reason, run)
+        return Result(name, "ignored", reason, flags=flags)
 
     # ------------------------------------------------------------ statement ----
     def _statement(self, run: str, budget: Budget, name: str, data: bytes, sha: str, parent: str = "") -> Result:
@@ -256,7 +341,7 @@ class Agent:
                                      summarize=lambda t: {"kind": t.kind, "encoding": t.encoding,
                                                           "delimiter": t.delimiter, "headers": t.headers[:12],
                                                           "rows": len(t.rows), "meta_lines": len(t.meta_lines)})
-        except (NotAStatement, Unsupported) as e:
+        except Unsupported as e:
             raw, _ = decode(data[:200_000])
             v = firewall.scan(raw, "file")
             extra = f"; it also contains instructions aimed at software ({', '.join(sorted({f.signature for f in v.findings}))})" \
@@ -264,6 +349,8 @@ class Agent:
             self.decide(run, "quarantine", f"{e}{extra}")
             ledger.record_delivery(self.db, sha, name, "quarantined", str(e), run)
             return Result(name, "quarantined", f"{e}{extra}")
+        except NotAStatement as e:
+            return self._document(run, budget, name, data, sha, str(e))
         if len(table.rows) > self.policy.limits.max_rows:
             why = f"{len(table.rows)} rows is over the limit of {self.policy.limits.max_rows}"
             self.emit(run, "policy_denied", tool="parse", reason=why)
@@ -304,13 +391,30 @@ class Agent:
         txns, info, m, proof = self._map_and_prove(run, budget, table, fp, hostile_rows)
         res.llm_calls = budget.counts.get("llm", 0)
         if m is None or txns is None:
-            ledger.record_delivery(self.db, sha, name, "quarantined", proof.detail if proof else "unreadable", run)
-            return Result(name, "quarantined", f"no column mapping could be proven: {proof.detail if proof else 'unreadable'}",
-                          proof=proof.summary() if proof else None, llm_calls=res.llm_calls)
+            issues = self._health(run, table, None, None)
+            why = f"not readable as a statement: no column mapping could be proven ({proof.detail if proof else 'unreadable'})"
+            if issues:
+                why = f"the file has broken rows ({len(issues)} problem(s) found)"
+            vt = firewall.scan(table.raw_text[:200_000], "table_text")
+            if vt.level != "clean":
+                sig = ", ".join(sorted({f.signature for f in vt.findings if f.weight}))
+                why += f"; it also contains {'instructions aimed at software' if vt.hostile else 'suspicious content'} ({sig})"
+                self.emit(run, "firewall", **vt.summary())
+            ledger.record_delivery(self.db, sha, name, "quarantined", why, run)
+            return Result(name, "quarantined", why, proof=proof.summary() if proof else None, llm_calls=res.llm_calls,
+                          issues=[i.text() for i in issues])
 
         acct_id, acct_name, is_card = self._account(table, m, fp, name)
         currency = (m.currency_code or next((t.currency for t in txns if t.currency), "") or _currency_hint(table)).upper()
         approved = sha in self.approved
+        issues = self._health(run, table, m, info) if not proof.ok or info.get("errors") else []
+        if issues and not proof.ok:
+            # broken rows: never "held for approval" (approving would import a damaged file); say exactly what is wrong
+            why = f"the file has broken rows ({len(issues)} problem(s) found, listed line by line), so it cannot be proven"
+            self.decide(run, "quarantine", why)
+            ledger.record_delivery(self.db, sha, name, "quarantined", why, run)
+            return Result(name, "quarantined", why, acct_id, acct_name, currency, proof=proof.summary(),
+                          mapping_source=m.source, llm_calls=res.llm_calls, issues=[i.text() for i in issues])
         if not proof.ok:
             if is_unverifiable(proof) and (acct_id in self.trusted or approved):
                 self.decide(run, "accept_unverified", "no balances in the file, but the owner approved this file/account")
@@ -431,6 +535,7 @@ class Agent:
         labels = mp.meta_labels(table)
         for m in mp.heuristic_candidates(table):
             m.opening_label, m.closing_label, m.account_label = labels["opening"], labels["closing"], labels["account"]
+            m.total_label = labels["total"]
             candidates.append(m)
         best: tuple = (None, None, None, None)
         tried = 0
@@ -494,6 +599,22 @@ class Agent:
             return best
         return best if best[0] else (None, None, None, best[3])
 
+    def _health(self, run: str, table: Table, m: Optional[mp.Mapping], info: Optional[dict]) -> list:
+        """Row-level report of what is broken in a file that could not be proven."""
+        if m is None:
+            guesses = mp.heuristic_candidates(table) or mp.search(table)[:1]
+            m = guesses[0] if guesses else None
+        if m is not None:
+            date_col, amounts = m.date, [c for c in (m.amount, m.debit, m.credit) if c]
+        else:
+            date_col, amounts = health.guess_columns(table.headers, table.rows)
+        issues = health.diagnose(table.raw_text, table.delimiter, table.header_index, table.headers, date_col, amounts,
+                                 (info or {}).get("decimal", "dot"), (info or {}).get("date_order", "DMY"), table.kind)
+        if issues:
+            self.emit(run, "health", problems=[{"line": i.line, "kind": i.kind, "detail": i.detail} for i in issues[:30]],
+                      note="row-level report of what is broken; the file's own totals are not presented as fact")
+        return issues
+
     def _search(self, run: str, table: Table, seed: Optional[mp.Mapping], hostile_rows: set[int]):
         """Proof-guided search over column roles, seeded by the model's (possibly partial) answer."""
         cands = mp.search(table, seed)
@@ -525,7 +646,7 @@ class Agent:
             if not quiet:
                 self.emit(run, "verify", source=m.source, ok=False, detail=p.detail)
             return (txns, info, m, p)
-        p = prove(txns, info["opening"], info["closing"])
+        p = prove(txns, info["opening"], info["closing"], info.get("total"))
         if quiet:
             if info["errors"] and p.ok:
                 p = Proof(False, detail="rows unreadable")

@@ -46,6 +46,7 @@ class Mapping:
     decimal: str = "auto"
     opening_label: Optional[str] = None
     closing_label: Optional[str] = None
+    total_label: Optional[str] = None
     account_label: Optional[str] = None
     currency_code: Optional[str] = None
     source: str = ""
@@ -100,6 +101,7 @@ META_EN = {
     "closing": ["closing balance", "new balance", "ending balance", "balance carried forward", "end balance",
                 "statement balance", "balance c f"],
     "account": ["account number", "account no", "account", "iban", "card number", "card no", "sort code account"],
+    "total": ["total", "totals", "net total", "total amount", "grand total", "net movement", "sum"],
 }
 
 
@@ -167,7 +169,7 @@ def heuristic_candidates(t: Table) -> list[Mapping]:
 
 
 def meta_labels(t: Table) -> dict[str, Optional[str]]:
-    found: dict[str, Optional[str]] = {"opening": None, "closing": None, "account": None}
+    found: dict[str, Optional[str]] = {"opening": None, "closing": None, "account": None, "total": None}
     for label, _ in t.meta:
         for k, words in META_EN.items():
             if found[k] is None and _score(label, words):
@@ -233,8 +235,9 @@ def apply(t: Table, m: Mapping, hostile_rows: set[int] = frozenset()) -> tuple[l
         txns.append(Txn(i, d, desc, a, bal, cur.upper()[:3], flags))
     opening = parse_amount(meta_value(t, m.opening_label) or "", decimal)
     closing = parse_amount(meta_value(t, m.closing_label) or "", decimal)
+    total = parse_amount(meta_value(t, m.total_label) or "", decimal)
     return txns, {"decimal": decimal, "date_order": order, "date_order_how": how, "errors": errors,
-                  "opening": opening, "closing": closing, "rows": len(t.rows)}
+                  "opening": opening, "closing": closing, "total": total, "rows": len(t.rows)}
 
 
 # ------------------------------------------------------------- model ----
@@ -255,6 +258,7 @@ Reply with ONE JSON object and nothing else:
  "decimal": "dot" or "comma",
  "opening_label": exact label of the opening/previous balance line outside the table, or null,
  "closing_label": exact label of the closing/new balance line outside the table, or null,
+ "total_label": exact label of a line stating the total/sum of all the amounts, or null,
  "account_label": exact label of the account number/IBAN line, or null,
  "currency_code": ISO code like "EUR" if the whole file uses one currency, or null
 }
@@ -306,6 +310,7 @@ def from_model(data: dict, t: Table) -> Mapping:
         date_order=data.get("date_order") if data.get("date_order") in ("DMY", "MDY", "YMD") else "auto",
         decimal=data.get("decimal") if data.get("decimal") in ("dot", "comma") else "auto",
         opening_label=lab(data.get("opening_label")), closing_label=lab(data.get("closing_label")),
+        total_label=lab(data.get("total_label")),
         account_label=lab(data.get("account_label")),
         currency_code=(str(data.get("currency_code") or "").upper()[:3] or None), source="model")
     if m.amount and (m.debit or m.credit):
@@ -358,6 +363,7 @@ def search(t: Table, seed: Optional[Mapping] = None, limit: int = 400) -> list[M
     meta_nums = [k for k, v in t.meta if is_num(v)]
     out: list[Mapping] = []
     base = dict(opening_label=seed.opening_label if seed else None, closing_label=seed.closing_label if seed else None,
+                total_label=seed.total_label if seed else None,
                 account_label=seed.account_label if seed else None, currency_code=seed.currency_code if seed else None,
                 date_order=seed.date_order if seed else "auto")
     for d in dates[:2]:

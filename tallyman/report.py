@@ -99,7 +99,7 @@ def build(results: list, db, llm_model: str, tokens: int, cost: float) -> str:
     return "\n".join(lines) + "\n"
 
 
-def to_html(md: str) -> str:
+def to_html(md: str, theme: str = "classic") -> str:
     """Tiny markdown subset -> HTML (headings, lists, tables, code)."""
     out, in_table, in_list = [], False, False
     for line in md.splitlines():
@@ -146,16 +146,20 @@ def to_html(md: str) -> str:
            "padding:1px 5px;border-radius:5px}h1{font-size:22px}h2{font-size:17px;margin-top:22px}"
            "@media (prefers-color-scheme: dark){body{background:#0d1117;color:#e6edf3}td,th{border-color:#30363d}"
            "th{background:#161b22}code{background:#30363d}}")
-    return f"<!doctype html><meta charset='utf-8'><title>Tallyman report</title><style>{css}</style>" + "\n".join(out)
+    themed = Path(__file__).parent / "themes" / f"report_{theme}.css"
+    if theme != "classic" and themed.exists():
+        css = themed.read_text()
+    return (f"<!doctype html><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
+            f"<title>Tallyman report</title><style>{css}</style><main class='report'>" + "\n".join(out) + "</main>")
 
 
-def outbox_email(md: str, owner: str, outbox: Path, stamp: str) -> Path:
+def outbox_email(md: str, owner: str, outbox: Path, stamp: str, theme: str = "classic") -> Path:
     msg = EmailMessage()
     msg["From"] = "Tallyman <tallyman@localhost>"
     msg["To"] = owner
     msg["Subject"] = f"Tallyman: {md.splitlines()[2][:120]}"
     msg.set_content(md)
-    msg.add_alternative(to_html(md), subtype="html")
+    msg.add_alternative(to_html(md, theme), subtype="html")
     outbox.mkdir(parents=True, exist_ok=True)
     p = outbox / f"report-{stamp}.eml"
     p.write_bytes(bytes(msg))

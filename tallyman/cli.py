@@ -81,7 +81,7 @@ def build(cfg: Config, with_monitor: bool = True, quiet: bool = False):
         audit.subscribe(console)
     mon = None
     if with_monitor:
-        mon = Monitor(kill, port=cfg.monitor_port)
+        mon = Monitor(kill, port=cfg.monitor_port, theme=cfg.ui)
         audit.subscribe(mon.publish)
         try:
             mon.start()
@@ -107,7 +107,7 @@ def send_report(cfg: Config, agent: Agent, results: list, audit: AuditLog) -> Pa
     rdir = cfg.home / "reports"
     rdir.mkdir(exist_ok=True)
     (rdir / f"report-{stamp}.md").write_text(md)
-    (rdir / f"report-{stamp}.html").write_text(report.to_html(md))
+    (rdir / f"report-{stamp}.html").write_text(report.to_html(md, cfg.ui))
     from tallyman import insights as ins
 
     as_of, rec, _ = report.coming_up(agent.db)
@@ -118,7 +118,7 @@ def send_report(cfg: Config, agent: Agent, results: list, audit: AuditLog) -> Pa
     except Denied as d:
         audit.emit("system", "policy_denied", tool="send_report", reason=d.reason)
         return None
-    p = report.outbox_email(md, cfg.owner, cfg.home / "outbox", stamp)
+    p = report.outbox_email(md, cfg.owner, cfg.home / "outbox", stamp, cfg.ui)
     audit.emit("system", "report_sent", to=cfg.owner, outbox=str(p.name), report=f"reports/report-{stamp}.md",
                statements=len(results), calls=calls)
     return cfg.home / "reports" / f"report-{stamp}.md"
@@ -241,14 +241,48 @@ def cmd_rules(cfg: Config, args) -> int:
     return 0
 
 
+def _load_records(p: Path) -> list[dict]:
+    """A trace file, or a folder of traces (its audit-chain.jsonl if present: every event in order)."""
+    if p.is_dir():
+        chain = p / "audit-chain.jsonl"
+        if chain.exists():
+            return load_trace(chain)
+        recs = [r for f in sorted(p.glob("*.jsonl")) for r in load_trace(f)]
+        return sorted(recs, key=lambda r: (r["ts"], r.get("seq", 0)))
+    return load_trace(p)
+
+
 def cmd_replay(cfg: Config, args) -> int:
     p = Path(args.trace)
     if not p.exists():
         p = cfg.trace_dir / f"{args.trace}.jsonl"
-    for rec in load_trace(p):
-        console(rec)
-        if args.speed:
-            time.sleep(args.speed)
+    recs = _load_records(p)
+    if not args.monitor:
+        for rec in recs:
+            console(rec)
+            if args.speed:
+                time.sleep(args.speed)
+        return 0
+    # stream a recorded run into the live monitor: for building and showing the UI without running anything
+    import tempfile
+
+    kill = KillSwitch(Path(tempfile.mkdtemp(prefix="tallyman-replay-")))
+    mon = Monitor(kill, port=args.port or cfg.monitor_port, theme=args.theme or cfg.ui)
+    mon.start()
+    print(f"replaying {len(recs)} events into http://127.0.0.1:{mon.port}/?theme={mon.theme}  (themes: {', '.join(__import__('tallyman.monitor', fromlist=['themes']).themes())})")
+    time.sleep(args.wait)
+    last_run = "system"
+    for i, rec in enumerate(recs):
+        if kill.tripped:
+            mon.publish({"ts": time.time(), "run_id": last_run, "seq": 10**6 + i, "kind": "killed",
+                         "data": {"reason": kill.reason, "note": "stopped mid-delivery; nothing committed, file left in inbox"},
+                         "prev_hash": "", "hash": f"replay-kill-{i}"})
+            break
+        last_run = rec.get("run_id", last_run) if rec.get("run_id") != "system" else last_run
+        mon.publish(rec)
+        time.sleep(args.speed if args.speed else 0.12)
+    print(f"replay finished; monitor stays up for {args.linger}s")
+    time.sleep(args.linger)
     return 0
 
 
@@ -374,9 +408,14 @@ def main(argv=None) -> int:
     lg = sub.add_parser("ledger", help="balances, recent rows, batches")
     lg.add_argument("--rows", type=int, default=0)
     sub.add_parser("rules", help="learned formats and payee rules")
-    rp = sub.add_parser("replay", help="replay a trace in the terminal")
+    rp = sub.add_parser("replay", help="replay a trace (file or folder) in the terminal, or into the live monitor")
     rp.add_argument("trace")
-    rp.add_argument("--speed", type=float, default=0.0)
+    rp.add_argument("--speed", type=float, default=0.0, help="seconds between events")
+    rp.add_argument("--monitor", action="store_true", help="stream the events into the live monitor UI")
+    rp.add_argument("--port", type=int, default=0)
+    rp.add_argument("--theme", default="")
+    rp.add_argument("--wait", type=float, default=2.0, help="seconds to wait for a browser before streaming")
+    rp.add_argument("--linger", type=int, default=600)
     au = sub.add_parser("audit")
     au.add_argument("action", choices=["verify"])
     au.add_argument("--path")

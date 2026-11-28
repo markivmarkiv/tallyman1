@@ -21,7 +21,7 @@ tallyman = "tallyman.cli:main"
 packages = ["tallyman"]
 
 [tool.setuptools.package-data]
-tallyman = ["monitor.html"]
+tallyman = ["monitor.html", "monitor_*.html", "themes/*.css"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

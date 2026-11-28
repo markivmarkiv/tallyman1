@@ -18,12 +18,23 @@ from typing import Any
 
 from tallyman.killswitch import KillSwitch
 
-PAGE = (Path(__file__).parent / "monitor.html")
+HERE = Path(__file__).parent
+
+
+def theme_file(name: str) -> Path:
+    """monitor.html is the classic theme; monitor_<name>.html are the others."""
+    p = HERE / f"monitor_{name}.html"
+    return p if name and name != "classic" and p.exists() else HERE / "monitor.html"
+
+
+def themes() -> list[str]:
+    return ["classic"] + [p.stem[len("monitor_"):] for p in sorted(HERE.glob("monitor_*.html"))]
 
 
 class Monitor:
-    def __init__(self, kill: KillSwitch, host: str = "127.0.0.1", port: int = 8787):
+    def __init__(self, kill: KillSwitch, host: str = "127.0.0.1", port: int = 8787, theme: str = "classic"):
         self.kill = kill
+        self.theme = theme
         self.host, self.port = host, port
         self.history: deque[dict[str, Any]] = deque(maxlen=800)
         self.clients: list[queue.Queue] = []
@@ -57,8 +68,14 @@ class Monitor:
                 self.wfile.write(body)
 
             def do_GET(self):
-                if self.path in ("/", "/index.html"):
-                    self._send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
+                from urllib.parse import parse_qs, urlparse
+
+                url = urlparse(self.path)
+                if url.path in ("/", "/index.html"):
+                    name = (parse_qs(url.query).get("theme") or [mon.theme])[0]
+                    self._send(200, theme_file(name).read_bytes(), "text/html; charset=utf-8")
+                elif url.path == "/api/themes":
+                    self._send(200, json.dumps({"default": mon.theme, "themes": themes()}).encode(), "application/json")
                 elif self.path == "/api/status":
                     self._send(200, json.dumps(mon.status()).encode(), "application/json")
                 elif self.path == "/api/events":

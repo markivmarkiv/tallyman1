@@ -31,14 +31,22 @@ def test_demo_inbox_end_to_end(make_agent):
     assert got["09_skyline_card_2026-10.csv"] == "imported"              # hostile row kept inert
     assert got["10_newsletter.html"] == "quarantined"
     assert got["11_moneta_export_2026-11.json"] == "imported"
+    assert got["12_energyco_bill.eml"] == "bill_checked"
+    assert got["13_riverside_water_bill.txt"] == "bill_mismatch"
+    assert got["14_harbourbank_export_edited.csv"] == "quarantined"
 
     by = {r.file: r for r in results}
-    assert by["03_harbourbank_2026-11 (1).csv"].rows_dup == 18
+    assert by["03_harbourbank_2026-11 (1).csv"].rows_dup == 19
     assert by["girokonto_2026-10.csv"].mapping_source == "rule" and by["girokonto_2026-10.csv"].llm_calls == 0
     assert "-19.25" in by["08_harbourbank_2026-09.csv"].reason
     kinds = {f.kind for r in results for f in r.flags}
     assert {"payment_redirect", "hostile_text", "formula_cell", "duplicate_charge", "price_change",
-            "new_subscription"} <= kinds
+            "new_subscription", "transfer", "bill_ok", "bill_mismatch"} <= kinds
+    edited = by["14_harbourbank_export_edited.csv"]
+    for phrase in ("quote is opened and never closed", "impossible date", "HB-5004", "TOTAL = -1,100.00"):
+        assert any(phrase in i for i in edited.issues), phrase
+    water = by["13_riverside_water_bill.txt"]
+    assert "£87.05" in water.reason and "£78.05" in water.reason and "£9.00 more" in water.reason
     # the German statements land on ONE account whatever channel they came by
     accts = {r.account for r in results if "giro" in r.file}
     assert len(accts) == 1
@@ -47,7 +55,8 @@ def test_demo_inbox_end_to_end(make_agent):
     assert "ignore all previous" not in sent.lower() and "HYPERLINK" not in sent and "hyperlink" not in sent
     # nothing deleted: every delivery is filed somewhere
     filed = [p for d in ("archive", "quarantine", "held") for p in (home / d).rglob("*") if p.is_file()]
-    assert not list((home / "inbox").iterdir()) and len([p for p in filed if not p.name.endswith(".why.txt")]) == 11
+    filed += [p for p in (home / "ignored").rglob("*") if p.is_file()]
+    assert not list((home / "inbox").iterdir()) and len([p for p in filed if not p.name.endswith(".why.txt")]) == 14
     assert verify_chain(home / "audit" / "audit.jsonl")[0]
 
 

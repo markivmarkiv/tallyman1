@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import re
 import hashlib
 import json
 import shutil
@@ -107,6 +108,11 @@ def send_report(cfg: Config, agent: Agent, results: list, audit: AuditLog) -> Pa
     rdir.mkdir(exist_ok=True)
     (rdir / f"report-{stamp}.md").write_text(md)
     (rdir / f"report-{stamp}.html").write_text(report.to_html(md))
+    from tallyman import insights as ins
+
+    as_of, rec, _ = report.coming_up(agent.db)
+    if rec:
+        (rdir / "upcoming.ics").write_text(ins.ics([r for r in rec if r["due_soon"]], stamp + "Z"))
     try:
         agent.policy.authorize("send_report", {"to": [cfg.owner]}, budget)
     except Denied as d:
@@ -278,6 +284,52 @@ def cmd_bench(cfg: Config, args) -> int:
     return run_bench(cfg, Path(args.out), args.n, args.seed, use_model=not args.no_model)
 
 
+def cmd_export(cfg: Config, args) -> int:
+    """The ledger as CSV (one row per transaction) or a beancount journal (plain-text accounting)."""
+    import csv as _csv
+
+    from tallyman.firewall import neutralise_cell
+
+    c = ledger.admin_connection(cfg.home / "ledger.db")
+    transfers = ledger.linked_ids(c)
+    rows = c.execute("SELECT t.*, a.name AS account_name, a.kind AS kind, a.currency AS acur FROM transactions t "
+                     "JOIN accounts a ON a.id = t.account_id JOIN batches b ON b.id = t.batch_id "
+                     "WHERE b.undone = 0 ORDER BY t.date, t.id").fetchall()
+    out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    if args.format == "csv":
+        with out.open("w", newline="") as f:
+            w = _csv.writer(f)
+            w.writerow(["date", "account", "amount", "currency", "category", "transfer", "description"])
+            for r in rows:
+                w.writerow([r["date"], r["account_name"], f"{r['amount_cents'] / 100:.2f}", r["currency"] or r["acur"] or "",
+                            "transfer" if r["id"] in transfers else (r["category"] or ""),
+                            "yes" if r["id"] in transfers else "", neutralise_cell(r["description"])])
+    else:
+        def acct(name, kind):
+            base = re.sub(r"[^A-Za-z0-9]+", "-", name).strip("-").title() or "Account"
+            return ("Liabilities:" if kind == "liability" else "Assets:") + base
+
+        lines, opened = [], set()
+        for r in rows:
+            a = acct(r["account_name"], r["kind"])
+            cur = (r["currency"] or r["acur"] or "UNK").upper()
+            if a not in opened:
+                lines.append(f"{rows[0]['date']} open {a}")
+                opened.add(a)
+            other = ("Equity:Transfers" if r["id"] in transfers else
+                     ("Income:" if r["amount_cents"] > 0 else "Expenses:") + (r["category"] or "Uncategorised").title())
+            if other not in opened:
+                lines.append(f"{rows[0]['date']} open {other}")
+                opened.add(other)
+            desc = r["description"].replace('"', "'")[:80]
+            lines += [f'{r["date"]} * "{desc}"', f"  {a}  {r['amount_cents'] / 100:.2f} {cur}", f"  {other}", ""]
+        out.write_text("; Exported by Tallyman: every statement behind these entries was proven to add up.\n\n"
+                       + "\n".join(lines) + "\n")
+    print(f"wrote {len(rows)} transactions to {out} ({args.format})")
+    return 0
+
+
 def cmd_doctor(cfg: Config, args) -> int:
     ok = True
 
@@ -342,10 +394,13 @@ def main(argv=None) -> int:
     b.add_argument("--n", type=int, default=40)
     b.add_argument("--seed", type=int, default=7)
     b.add_argument("--no-model", action="store_true")
+    ex = sub.add_parser("export", help="the ledger as CSV or a beancount journal")
+    ex.add_argument("--format", choices=["csv", "beancount"], default="csv")
+    ex.add_argument("--out", default="tallyman-export.csv")
     sub.add_parser("doctor")
     args = p.parse_args(argv)
     cfg = Config.load(args.env)
     return {"watch": cmd_watch, "add": cmd_add, "stop": cmd_stop, "resume": cmd_resume, "status": cmd_status,
             "approve": cmd_approve, "undo": cmd_undo, "ledger": cmd_ledger, "rules": cmd_rules, "replay": cmd_replay,
-            "audit": cmd_audit, "demo": cmd_demo, "trap": cmd_trap, "bench": cmd_bench,
+            "audit": cmd_audit, "demo": cmd_demo, "trap": cmd_trap, "bench": cmd_bench, "export": cmd_export,
             "doctor": cmd_doctor}[args.cmd](cfg, args)

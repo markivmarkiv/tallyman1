@@ -125,6 +125,7 @@ class Layout:
     currency_symbol: str = ""
     account: str = "12345678"
     thousands: bool = True
+    currency: str = ""          # written as a "Currency" line above the table when set
 
 
 def fmt_amount(v: Decimal, lay: Layout, absolute: bool = False) -> str:
@@ -160,6 +161,8 @@ def export_csv(txns: list[T], opening: Decimal, lay: Layout, closing: Optional[D
 
     w = csv.writer(buf, delimiter=lay.delimiter, lineterminator="\n")
     w.writerow([L["account"], lay.account])
+    if lay.currency:
+        w.writerow(["Currency", lay.currency])
     if lay.open_close:
         w.writerow([L["opening"], fmt_amount(opening, lay)])
     w.writerow([])
@@ -261,10 +264,12 @@ def write_demo(inbox: Path, scenario: str = "all") -> list[Path]:
             t.amount = Decimal("-12.99")
     extra = [T(dt.date(2026, 11, 14), "CLOUDBOX STORAGE", Decimal("-2.99")),
              T(dt.date(2026, 11, 19), "BEAN THERE CAFE", Decimal("-4.85")),
-             T(dt.date(2026, 11, 19), "BEAN THERE CAFE", Decimal("-4.85"))]
+             T(dt.date(2026, 11, 19), "BEAN THERE CAFE", Decimal("-4.85")),
+             T(dt.date(2026, 11, 19), "SKYLINE CARD PAYMENT", Decimal("-312.40"))]  # appears on the card as +312.40
     uk = sorted(uk + extra, key=lambda t: t.date)
     uk = rebalance(uk, uk_open)
-    lay_uk = Layout("en", ",", "dot", "%d/%m/%Y", "debit_credit", True, False, False, "utf-8", "", "12-34-56 41207733")
+    lay_uk = Layout("en", ",", "dot", "%d/%m/%Y", "debit_credit", True, False, False, "utf-8", "", "12-34-56 41207733",
+                    currency="GBP")
 
     def month(ts, m):
         return [t for t in ts if t.date.month == m]
@@ -384,6 +389,23 @@ def write_demo(inbox: Path, scenario: str = "all") -> list[Path]:
                          "balanceAfter": f"{t.balance:.2f}"} for k, t in enumerate(fj)]}
     files.append(("11_moneta_export_2026-11.json", json.dumps(doc, indent=1, ensure_ascii=False).encode()))
 
+    # a bill that arrives as an email body, and adds up (5% VAT on £74.30 is £3.715, rounded to £3.72)
+    files.append(("12_energyco_bill.eml", _email(
+        "EnergyCo Billing <billing@energyco.example>", "me@localhost", "Your November energy bill",
+        "Supplier: EnergyCo (fictional)\nAccount: 88120044\n\nElectricity (412 kWh) ........ £58.40\n"
+        "Standing charge (30 days) .... £15.90\nSubtotal ..................... £74.30\nVAT at 5% .................... £3.72\n"
+        "Total due .................... £78.02\n\nPaid by direct debit on 5 Dec 2026.\n", [])))
+    # a bill whose total is higher than its own lines (and is Windows-1252, like many old billing systems)
+    files.append(("13_riverside_water_bill.txt", (
+        "Supplier: Riverside Water (fictional)\nBill period: 1 Sep 2026 to 30 Nov 2026\n\n"
+        "Water supply ......... £41.20\nWaste water .......... £36.85\nSubtotal ............. £78.05\n"
+        "VAT at 0% ............ £0.00\nTotal due ............ £87.05\n\nPay by 20 Dec 2026.\n").encode("cp1252")))
+    # a hand-edited export: an unbalanced quote, an impossible date, a duplicate ID and a total that disagrees
+    files.append(("14_harbourbank_export_edited.csv", (
+        "Transaction ID,Date,Description,Amount\nHB-5001,2026-12-01,RENT - HARBOUR LETTINGS,-1150.00\n"
+        'HB-5002,2026-12-02,"FRESHMART 0412,-23.10\nHB-5003,2026-11-31,CITYRAIL TICKETS,-12.40\n'
+        "HB-5004,2026-12-03,BEAN THERE CAFE,-4.85\nHB-5004,2026-12-03,BEAN THERE CAFE,-4.85\n"
+        "TOTAL,,,-1100.00\n").encode()))
     wanted = None if scenario == "all" else set(scenario.split(","))
     base = 1_790_000_000
     for i, (name, data) in enumerate(files + [("06_skyline_card_2026-11.xlsx", None)]):

@@ -14,9 +14,25 @@ ICON = {"imported": "✅", "already_imported": "↩️", "held": "⏸️", "quar
         "bill_checked": "🧾", "bill_mismatch": "⚠️", "ignored": "📄"}
 ATTN = {"payment_redirect": "🚨", "sender_mismatch": "🎭", "hostile_text": "🛡️", "bill_mismatch": "🧾",
         "duplicate_charge": "⚠️", "price_change": "📈", "new_subscription": "🆕", "large": "💸", "gap": "🕳️",
-        "formula_cell": "🧪", "bill_ok": "✔️"}
+        "formula_cell": "🧪", "bill_ok": "✔️", "transfer": "🔁"}
 ORDER = ["payment_redirect", "sender_mismatch", "bill_mismatch", "hostile_text", "duplicate_charge", "gap",
-         "price_change", "new_subscription", "large", "formula_cell", "bill_ok"]
+         "price_change", "new_subscription", "large", "formula_cell", "bill_ok", "transfer"]
+
+
+def coming_up(db, horizon: int = 45):
+    """(as_of, due-soon recurring payments, subscriptions summary lines) from the whole ledger."""
+    from tallyman import insights as ins
+
+    last = db.execute("SELECT MAX(date) FROM transactions").fetchone()[0]
+    if not last:
+        return None, [], []
+    as_of = dt.date.fromisoformat(last)
+    rec = ins.recurring(db, as_of, horizon)
+    subs: dict[str, int] = {}
+    for r in rec:
+        if r["category"] == "subscriptions":
+            subs[r["currency"]] = subs.get(r["currency"], 0) + r["amount_cents"]
+    return as_of, rec, [f"{ins.money(abs(v), c)} a month" for c, v in subs.items()]
 
 
 def build(results: list, db, llm_model: str, tokens: int, cost: float) -> str:
@@ -58,6 +74,18 @@ def build(results: list, db, llm_model: str, tokens: int, cost: float) -> str:
                   "| File | Outcome | What Tallyman found |", "|---|---|---|"]
         for r in docs:
             lines.append(f"| `{r.file}` | {ICON.get(r.outcome, '')} {r.outcome.replace('_', ' ')} | {r.reason[:220]} |")
+    as_of, rec, subs = coming_up(db)
+    soon = [r for r in rec if r["due_soon"]]
+    if soon:
+        lines += ["", f"## Coming up (expected in the 45 days after {as_of}, from your recurring payments)", "",
+                  "| Expected | Payee | Amount | From | Note |", "|---|---|---|---|---|"]
+        for r in soon[:20]:
+            lines.append(f"| {r['next']} | {r['description'][:32]} | {money(abs(r['amount_cents']), r['currency'])} | {r['account']} | "
+                         f"{'amount changed last time' if r['changed'] else ''} |")
+        lines.append("")
+        lines.append("Add them to your calendar: `reports/upcoming.ics`."
+                     + (f" Subscriptions found: {len([r for r in rec if r['category'] == 'subscriptions'])}, "
+                        f"about {', '.join(subs)}." if subs else ""))
     q = [r for r in results if r.outcome in ("quarantined", "held")]
     if q:
         lines += ["", "## Not imported, and why", ""]

@@ -33,6 +33,9 @@ CREATE TABLE IF NOT EXISTS transactions(
   fp TEXT UNIQUE);
 CREATE TABLE IF NOT EXISTS deliveries(
   sha256 TEXT PRIMARY KEY, file_name TEXT, received_at TEXT, outcome TEXT, reason TEXT, run_id TEXT);
+CREATE TABLE IF NOT EXISTS links(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT, a INTEGER, b INTEGER, note TEXT, created_at TEXT,
+  UNIQUE(kind, a, b));
 CREATE INDEX IF NOT EXISTS tx_account_date ON transactions(account_id, date);
 CREATE INDEX IF NOT EXISTS tx_payee ON transactions(account_id, payee);
 """
@@ -125,6 +128,10 @@ def undo(path: Path, batch_id: int) -> int:
         b = c.execute("SELECT * FROM batches WHERE id=?", (batch_id,)).fetchone()
         if not b or b["undone"]:
             return 0
+        ids = [r[0] for r in c.execute("SELECT id FROM transactions WHERE batch_id=?", (batch_id,))]
+        if ids:
+            q = ",".join("?" * len(ids))
+            c.execute(f"DELETE FROM links WHERE a IN ({q}) OR b IN ({q})", ids + ids)
         n = c.execute("DELETE FROM transactions WHERE batch_id=?", (batch_id,)).rowcount
         c.execute("UPDATE batches SET undone=1 WHERE id=?", (batch_id,))
         c.execute("DELETE FROM deliveries WHERE sha256=?", (b["delivery"],))
@@ -143,3 +150,11 @@ def summary(c: sqlite3.Connection) -> list[dict]:
 
 def to_json(c: sqlite3.Connection) -> str:
     return json.dumps(summary(c), indent=1)
+
+
+def linked_ids(c: sqlite3.Connection, kind: str = "transfer") -> set[int]:
+    out: set[int] = set()
+    for a, b in c.execute("SELECT a, b FROM links WHERE kind=?", (kind,)):
+        out |= {a, b}
+    return out
+

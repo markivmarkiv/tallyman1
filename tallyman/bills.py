@@ -83,7 +83,8 @@ def check(text: str) -> BillCheck:
         if not m:
             continue
         label = m.group("label").strip(" .:-_·…=\t")
-        if not label or NOT_MONEY.search(label) and not (TOTAL.search(label) or TAX.search(label)):
+        has_cur = bool(m.group("cur") or m.group("cur2"))
+        if not label or (NOT_MONEY.search(label) and not has_cur and not (TOTAL.search(label) or TAX.search(label))):
             continue
         if not (m.group("cur") or m.group("cur2") or re.search(r"\d[.,]\d{2}\s*$", m.group("amt"))):
             continue  # "Period: 1 Aug 2026" or "Flat 2": not money

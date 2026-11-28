@@ -514,6 +514,17 @@ class Agent:
         hist = [dict(x) for x in ledger.history(self.db, acct_id)]
         new_ids = {x["id"] for x in hist if x["batch_id"] == batch_id}
         flags += insights.analyse(acct_id, currency, kind, hist, new_ids, self.large)
+        # money moving between your own accounts (e.g. paying the card from the current account) is not spending
+        for out_, in_ in insights.match_transfers(self.db, new_ids):
+            now = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
+            self.db.execute("INSERT OR IGNORE INTO links(kind, a, b, note, created_at) VALUES('transfer', ?, ?, ?, ?)",
+                            (out_["id"], in_["id"], "same amount, opposite signs, two of your accounts", now))
+            names = {r["id"]: r["name"] for r in self.db.execute("SELECT id, name FROM accounts")}
+            flags.append(insights.Flag("transfer", acct_id,
+                                       f"Matched a transfer between your accounts: {insights.money(out_['amount_cents'], currency)} "
+                                       f"out of {names.get(out_['account_id'], out_['account_id'])} on {out_['date']} "
+                                       f"({out_['description'][:40]!r}) and into {names.get(in_['account_id'], in_['account_id'])} "
+                                       f"on {in_['date']}. Counted once, not as spending."))
         for f in flags:
             f.account = f.account or acct_id
         if flags:

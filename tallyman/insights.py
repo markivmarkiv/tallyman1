@@ -133,3 +133,93 @@ def analyse(account: str, currency: str, kind: str, history: list[dict], new_ids
                               f"A row on {r['date']} contained a spreadsheet formula; stored inert (prefixed with ').",
                               r["amount_cents"], r["date"]))
     return flags
+
+
+# ---------------------------------------------------------------- across accounts ----
+def match_transfers(c, new_ids: set[int], max_days: int = 4) -> list[tuple[dict, dict]]:
+    """Money that left one of your accounts and arrived in another (e.g. paying the card from the current account):
+    the same amount, opposite signs, different accounts, within a few days. Returns new pairs (not yet linked)."""
+    if not new_ids:
+        return []
+    linked = {r[0] for r in c.execute("SELECT a FROM links WHERE kind='transfer'")} | \
+             {r[0] for r in c.execute("SELECT b FROM links WHERE kind='transfer'")}
+    q = ",".join("?" * len(new_ids))
+    fresh = [dict(r) for r in c.execute(f"SELECT * FROM transactions WHERE id IN ({q})", list(new_ids))]
+    pairs, used = [], set(linked)
+    for t in sorted(fresh, key=lambda r: r["date"]):
+        if t["id"] in used or not t["amount_cents"]:
+            continue
+        d0 = dt.date.fromisoformat(t["date"])
+        cands = [dict(r) for r in c.execute(
+            "SELECT * FROM transactions WHERE account_id != ? AND amount_cents = ? AND date BETWEEN ? AND ?",
+            (t["account_id"], -t["amount_cents"], (d0 - dt.timedelta(days=max_days)).isoformat(),
+             (d0 + dt.timedelta(days=max_days)).isoformat()))]
+        cands = [x for x in cands if x["id"] not in used]
+        if not cands:
+            continue
+        other = min(cands, key=lambda x: abs((dt.date.fromisoformat(x["date"]) - d0).days))
+        used |= {t["id"], other["id"]}
+        out_, in_ = (t, other) if t["amount_cents"] < 0 else (other, t)
+        pairs.append((out_, in_))
+    return pairs
+
+
+def recurring(c, as_of: dt.date, horizon_days: int = 45) -> list[dict]:
+    """Recurring payments (monthly cadence, seen at least twice) and when each is next expected."""
+    out = []
+    rows = [dict(r) for r in c.execute(
+        "SELECT t.*, a.name AS account_name, a.currency AS acct_currency FROM transactions t "
+        "JOIN accounts a ON a.id = t.account_id JOIN batches b ON b.id = t.batch_id "
+        "WHERE b.undone = 0 AND t.amount_cents < 0 ORDER BY t.date")]
+    transfers = {r[0] for r in c.execute("SELECT a FROM links WHERE kind='transfer'")} | \
+                {r[0] for r in c.execute("SELECT b FROM links WHERE kind='transfer'")}
+    by: dict[tuple, list[dict]] = defaultdict(list)
+    for r in rows:
+        if r["id"] not in transfers:
+            by[(r["account_id"], r["payee"])].append(r)
+    for (acct, payee), rs in by.items():
+        if len(rs) < 2:
+            continue
+        dates = [dt.date.fromisoformat(r["date"]) for r in rs]
+        gaps = [(b - a).days for a, b in zip(dates, dates[1:])]
+        if not all(24 <= g <= 37 for g in gaps[-3:]):
+            continue
+        step = sorted(gaps)[len(gaps) // 2]
+        nxt = dates[-1] + dt.timedelta(days=step)
+        while nxt < as_of:
+            nxt += dt.timedelta(days=step)
+        last = rs[-1]
+        out.append({"payee": payee, "description": last["description"], "account": last["account_name"],
+                    "currency": last["currency"] or last["acct_currency"] or "", "amount_cents": last["amount_cents"],
+                    "category": last["category"] or "other", "next": nxt, "times": len(rs),
+                    "due_soon": (nxt - as_of).days <= horizon_days,
+                    "changed": len(rs) >= 2 and rs[-1]["amount_cents"] != rs[-2]["amount_cents"]})
+    return sorted(out, key=lambda r: r["next"])
+
+
+def _ics_text(s: str) -> str:
+    """Escape text for an iCalendar property (RFC 5545)."""
+    for a, b in (("\\", "\\\\"), (",", "\\,"), (";", "\\;"), ("\n", " ")):
+        s = s.replace(a, b)
+    return s[:120]
+
+
+def ics(events: list[dict], stamp: str) -> str:
+    """An iCalendar file of expected payments: import it into any calendar app."""
+    lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Tallyman//Upcoming payments//EN", "CALSCALE:GREGORIAN"]
+    for e in events:
+        d = e["next"]
+        amount = money(e["amount_cents"], e["currency"])
+        uid = abs(hash((e["payee"], e["account"], d.isoformat())))
+        summary = "Expected payment: " + e["description"][:40] + " " + money(abs(e["amount_cents"]), e["currency"])
+        note = "From " + e["account"] + ". Seen " + str(e["times"]) + " times"
+        if e["changed"]:
+            note += " - the amount changed last time"
+        note += ". Predicted by Tallyman from your statements."
+        lines += ["BEGIN:VEVENT", "UID:tallyman-%d@tallyman.local" % uid, "DTSTAMP:" + stamp,
+                  "DTSTART;VALUE=DATE:" + d.strftime("%Y%m%d"),
+                  "DTEND;VALUE=DATE:" + (d + dt.timedelta(days=1)).strftime("%Y%m%d"),
+                  "SUMMARY:" + _ics_text(summary), "DESCRIPTION:" + _ics_text(note),
+                  "TRANSP:TRANSPARENT", "END:VEVENT"]
+    lines.append("END:VCALENDAR")
+    return "\r\n".join(lines) + "\r\n"

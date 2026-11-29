@@ -125,3 +125,11 @@ def test_statement_proven_by_its_own_total_row(make_agent):
                                                "03/11/2026,SALARY ACME,100.00\nTotal,,95.25\n")
     [r] = agent.run_once()
     assert r.outcome == "imported" and r.proof["method"] == "stated_total"
+
+
+def test_report_html_keeps_masked_numbers_plain():
+    from tallyman import report
+    out = report.to_html("- `a.csv`: **imported**. out of Harbourbank ****7733 and into Skyline card ****4417.")
+    assert "<b>imported</b>" in out
+    assert "****7733" in out and "****4417" in out
+    assert out.count("<b>") == 1

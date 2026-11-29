@@ -105,7 +105,8 @@ def to_html(md: str, theme: str = "classic") -> str:
     for line in md.splitlines():
         esc = html.escape(line)
         esc = __import__("re").sub(r"`([^`]+)`", r"<code>\1</code>", esc)
-        esc = __import__("re").sub(r"\*\*([^*]+)\*\*", r"<b>\1</b>", esc)
+        # bold only for a lone **pair**: masked numbers such as ****7733 are not markup
+        esc = __import__("re").sub(r"(?<!\*)\*\*(?!\*)([^*]+?)(?<!\*)\*\*(?!\*)", r"<b>\1</b>", esc)
         if line.startswith("|"):
             cells = [c.strip() for c in esc.strip("|").split("|")]
             if set("".join(cells)) <= set("-: "):

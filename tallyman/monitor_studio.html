@@ -7,11 +7,11 @@
 <title>Tallyman · Live</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%237C7FFF'/%3E%3Cpath d='M10 9v14M14 9v14M18 9v14M22 9v14M7.5 19.5l17-7' stroke='white' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E">
 <script>
-/* Appearance: ?mode=dark|light|auto, then the saved choice, then the system preference (prefers-color-scheme). */
+/* Appearance: ?mode=dark|light|auto, then the saved choice, else dark (the flagship look; "auto" follows the system). */
 (function () {
   var KEY = "tallyman-studio-mode", q = new URLSearchParams(location.search).get("mode"), saved = null;
   try { saved = localStorage.getItem(KEY); } catch (e) {}
-  var pref = (q === "dark" || q === "light" || q === "auto") ? q : (saved || "auto");
+  var pref = (q === "dark" || q === "light" || q === "auto") ? q : (saved || "dark");
   var mq = window.matchMedia ? matchMedia("(prefers-color-scheme: light)") : null;
   function apply() {
     var eff = pref === "auto" ? (mq && mq.matches ? "light" : "dark") : pref;

@@ -40,7 +40,7 @@ class Config:
     trusted_unverified: list[str]
     large_threshold_cents: int
     monitor_port: int
-    ui: str = "classic"
+    ui: str = "studio"
     limits: Limits = field(default_factory=Limits)
 
     def path(self, name: str) -> Path:
@@ -67,6 +67,6 @@ class Config:
             trusted_unverified=[a.strip() for a in os.environ.get("TALLYMAN_TRUST_UNVERIFIED", "").split(",") if a.strip()],
             large_threshold_cents=_int("TALLYMAN_LARGE_TXN_CENTS", 50_000),
             monitor_port=_int("TALLYMAN_MONITOR_PORT", 8788),
-            ui=os.environ.get("TALLYMAN_UI", "classic"),
+            ui=os.environ.get("TALLYMAN_UI", "studio"),
             limits=limits,
         )

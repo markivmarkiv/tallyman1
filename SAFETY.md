@@ -12,7 +12,7 @@ payees it has not seen. Arithmetic decides whether the reading is right. The pol
 | Item | Where | Enforced how |
 |---|---|---|
 | **Guardrails** | `policy.py`, `ledger.py`, `firewall.py`, `verify.py`, `bills.py` | Imports require a passing balance proof; bills that do not add up are never recorded as owed; the database connection itself refuses DELETE/DROP/ALTER; forbidden tools do not exist; owner-only outbox; per-delivery caps |
-| **Live monitoring** | `monitor.py`, `monitor.html` | `http://127.0.0.1:8788`: current step, every tool call and result, each proof attempt, decisions, policy denials, firewall hits, tokens and cost so far, STOP button |
+| **Live monitoring** | `monitor.py`, `monitor_studio.html` (also `mac`, `ios`, `classic` looks) | `http://127.0.0.1:8788`: current step, every tool call and result, each proof attempt, decisions, policy denials, firewall hits, tokens and cost so far, STOP button |
 | **Kill switch** | `killswitch.py`, `agent._commit` | CLI, STOP button, a file or email named STOP in the inbox, or a signal. Pending calls are cancelled; a commit in progress rolls back; sticky until `tallyman resume` |
 | **Audit trail** | `audit.py` | Every event hash-chained and fsync'd; per-delivery traces include the exact prompt the model saw; `tallyman audit verify` detects any edited or deleted line; `tallyman replay` |
 

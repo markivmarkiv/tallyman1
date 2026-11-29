@@ -198,6 +198,7 @@
            border-bottom: 1px solid var(--border); }
   .dhead span:last-child, .drow .t { text-align: right; }
   .dbody { min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+  .dbody.scrolled { -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 22px); mask-image: linear-gradient(to bottom, transparent 0, #000 22px); }
   .drow { position: relative; height: 36px; border-bottom: 1px solid var(--border-soft); cursor: pointer; outline: none; }
   .drow:last-child { border-bottom: 0; }
   .drow:hover { background: var(--hover); }
@@ -262,7 +263,9 @@
   .newpill .i { width: 13px; height: 13px; }
 
   /* delivery inspector */
-  .run { flex: none; }
+  .run { flex: 0 1 auto; min-height: 330px; overflow: hidden; }
+  .run > .card-h, .run > .run-h, .run > .tl { flex: none; }
+  .run .proof { flex: 1 1 auto; min-height: 76px; overflow-y: auto; scrollbar-width: thin; }
   .follow { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px; border-radius: 6px; cursor: pointer; white-space: nowrap;
             border: 1px solid var(--border); background: var(--surface); color: var(--text-2); font-size: 12px; font-weight: 500; }
   .follow .d { width: 6px; height: 6px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 3px var(--green-bg); }
@@ -276,10 +279,10 @@
   .run-h .sub b { color: var(--text-2); font-weight: 500; }
   .run-h .dec { margin-top: 8px; display: flex; gap: 8px; align-items: flex-start; }
   .dtag { flex: none; padding: 1px 6px; border-radius: 4px; font: 600 10.5px/17px var(--mono); text-transform: uppercase; letter-spacing: .3px; }
-  .dwhy { min-width: 0; color: var(--text-2); font-size: 12.5px; line-height: 1.4; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .dwhy { min-width: 0; color: var(--text-2); font-size: 12.5px; line-height: 1.4; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; }
   .tl { list-style: none; margin: 0; padding: 9px 14px 8px; }
-  .tl li { position: relative; display: grid; grid-template-columns: 18px 76px minmax(0, 1fr); gap: 9px; align-items: center; height: 24px; }
-  .tl li::before { content: ""; position: absolute; left: 8.5px; top: -6px; height: 10px; width: 1px; background: var(--border-strong); }
+  .tl li { position: relative; display: grid; grid-template-columns: 18px 76px minmax(0, 1fr); gap: 9px; align-items: center; height: 23px; }
+  .tl li::before { content: ""; position: absolute; left: 8.5px; top: -5.5px; height: 10px; width: 1px; background: var(--border-strong); }
   .tl li:first-child::before { display: none; }
   .tl li.lit::before { background: var(--green-line); }
   .tl .dot { position: relative; z-index: 1; width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center;
@@ -334,7 +337,7 @@
   .hl b { color: var(--text); font-weight: 600; }
 
   /* needs attention */
-  .attention { flex: 1 0 auto; min-height: 180px; }
+  .attention { flex: 1 1 156px; min-height: 156px; }
   .att { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
   .ai { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 10px; padding: 9px 14px; border-bottom: 1px solid var(--border-soft); cursor: pointer; outline: none; }
   .ai:hover { background: var(--hover); }
@@ -394,7 +397,7 @@
     .mchip { display: none; }
     .sumchips .badge:nth-child(n+4) { display: none; }
   }
-  @media (max-width: 1080px) { .kpi .spark { width: 60px; } .kpi .sub { max-width: calc(100% - 66px); } .sumchips { display: none; } }
+  @media (max-width: 1100px) { .kpi .spark { display: none; } .kpi .sub { max-width: none; } .sumchips { display: none; } }
   @media (max-width: 900px) {
     body { display: block; height: auto; overflow: auto; }
     .app { display: block; }
@@ -495,7 +498,7 @@
             <div class="card-h"><span class="idx" id="run-idx">#··</span><h2 class="file" id="run-file">Waiting for a delivery…</h2><span id="run-badge"></span></div>
             <div class="run-h">
               <div class="line2"><span class="sub" id="run-sub">Every file that lands in the inbox shows up here.</span>
-                <button class="follow" id="follow" title="Follow the delivery in progress"><span class="d"></span><span id="follow-label">Following live</span></button></div>
+                <button class="follow" id="follow" title="Follow the delivery in progress"><span class="d"></span><span id="follow-label">Live</span></button></div>
               <div class="dec" id="run-dec" hidden></div>
             </div>
             <ol class="tl" id="tl" aria-label="Pipeline"></ol>
@@ -851,7 +854,7 @@ function detail(k, d) {
     case "tool_error": return `<span class="fn">${esc(d.tool)}</span> ${esc(d.error)}`;
     case "tool_cancelled": return `<span class="fn">${esc(d.tool)}</span> cancelled · ${esc(d.note)}`;
     case "firewall": return `${esc(d.source)} · <b class="hi">${esc(d.level)}</b>${fwBits(d)}`;
-    case "verify": return `${d.ok ? '<span class="ok">✓ adds up</span>' : '<span class="no">✗ does not add up</span>'} <span class="dim">·</span> ${esc(SRC[d.source] || d.source)} <span class="dim">·</span> ${esc(METHOD[d.method] || d.method || "")}: ${esc(d.detail || "")}`;
+    case "verify": return `${d.ok ? '<span class="ok">✓ adds up</span>' : '<span class="no">✗ does not add up</span>'} <span class="dim">·</span> ${esc(SRC[d.source] || d.source)} <span class="dim">·</span> ${d.method ? esc(METHOD[d.method] || d.method) + ": " : ""}${esc(d.detail || "")}`;
     case "rule_found": return `layout <span class="fn">${esc(d.fingerprint)}</span> is known · learned from ${esc(d.learned_from)} · proven ${esc(d.times_proven)}× · no model call needed`;
     case "mapping_rejected": return `${esc(d.source)}: ${esc(d.reason)}`;
     case "llm_prompt": return `${esc(d.purpose)} · ${esc(String(d.prompt || "").replace(/\s+/g, " ").slice(0, 180))}…`;
@@ -941,7 +944,7 @@ function renderKpis() {
   setText("#kv-tools", fmt(t.tools));
   setText("#ks-tools", cur ? `+${cur.tools} this delivery` : "waiting");
   setText("#kv-tokens", fmt(t.tokens));
-  setText("#ks-tokens", t.llm ? `${plural(t.llm, "model call")}${cur && cur.tokens ? ` · +${fmt(cur.tokens)} here` : ""}` : "no model calls yet");
+  setText("#ks-tokens", t.llm ? plural(t.llm, "model call") : "no model calls yet");
   setText("#kv-cost", `$${t.cost.toFixed(2)}`);
   setText("#kv-denied", fmt(t.denied));
   setText("#ks-denied", t.denied ? "refused by the policy" : "nothing refused");
@@ -1050,8 +1053,13 @@ function renderRun() {
   const r = current();
   const fb = $("#follow");
   fb.classList.toggle("pinned", !!S.selected);
-  setText("#follow-label", S.selected ? "Back to live" : "Following live");
+  setText("#follow-label", S.selected ? "Back to live" : "Live");
   if (!r) return;
+  if (r.id !== S.shownRun) {
+    S.shownRun = r.id;
+    $("#proof").scrollTop = 0;
+    if (S.selected && r.el) r.el.scrollIntoView({block: "nearest"});
+  }
   setText("#run-idx", `#${pad2(r.idx)}`);
   setText("#run-file", r.inner ? `${r.file} → ${r.inner}` : r.file);
   $("#run-file").title = r.file;
@@ -1153,7 +1161,7 @@ $("#stop").addEventListener("click", async () => {
     toast("bad", "Could not reach the agent", "Run tallyman stop, or drop a file named STOP into the inbox.", "x");
   }
 });
-$("#dbody").addEventListener("scroll", () => { const b = $("#dbody"); S.dStick = b.scrollTop + b.clientHeight >= b.scrollHeight - 8; });
+$("#dbody").addEventListener("scroll", () => { const b = $("#dbody"); S.dStick = b.scrollTop + b.clientHeight >= b.scrollHeight - 8; b.classList.toggle("scrolled", b.scrollTop > 4); });
 $("#proof-body").addEventListener("click", (e) => { if (e.target.closest("#maptoggle")) { S.showMap = !S.showMap; schedule(); } });
 $("#att-list").addEventListener("click", (e) => { const el = e.target.closest(".ai"); if (el && el.dataset.run) { S.selected = el.dataset.run; schedule(); } });
 $("#log").addEventListener("click", (e) => { const row = e.target.closest(".lr"); if (row && !window.getSelection().toString()) row.classList.toggle("open"); });

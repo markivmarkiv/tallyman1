@@ -1,0 +1,25 @@
+SWITCH REQUEST, prepared by Tallyman (an automated assistant).
+NOT SENT. NOTHING HAS BEEN PAID OR SUBMITTED.
+To approve it: tallyman approve switch-marrowby-energy-2027-01-01.txt
+Approving only moves this form to your own outbox, for you to use. Tallyman never contacts suppliers,
+never submits forms and never pays.
+
+Account holder:      (fill in)
+Address:             (fill in)
+Current supplier:    Marrowby Energy, account 4410 2291
+Current plan:        Marrowby Energy Standard Variable, renews on 2027-01-01
+Switch to:           Marrowby Energy Fixed 12
+Price:               £1,228.00 (the notice's estimate for a year) for the next 12 months
+Requested start:     2027-01-01
+
+Why: the next 12 months cost £1,228.00 instead of £1,312.00 if you stay: £84.00 less.
+
+How the plans were compared (cost of the next 12 months):
+  - staying: Marrowby Energy Standard Variable: £1,312.00 (the notice's estimate for a year)
+  - no payments to Marrowby Energy in your ledger to compare with; using the notice's own figures
+  - rates checked at the usage implied by Standard Variable (about 4,566 kWh a year): Fixed 12 £1,231.65 (stated £1,228.00); Fixed Plus £1,491.86 (stated £1,496.00)
+  - Marrowby Energy Fixed 12: £1,228.00 (the notice's estimate for a year)   <- cheapest
+  - Marrowby Energy Fixed Plus: £1,496.00 (the notice's estimate for a year)
+
+Sources: 05-energy-renewal-offer.html (visible text only)
+Check the plan details with the new supplier before you sign up.

@@ -5,6 +5,8 @@ Capabilities
 READ   read a delivery, parse it, query the ledger, ask the model (capped).
 WRITE  commit ONE proven statement as one ledger transaction; move a delivery
        into archive/, quarantine/ or held/ (never anywhere else, never delete);
+       fill in a switch form for a cheaper plan, in held/ only (the owner approves
+       it into their own outbox); file a price list in offers/;
        save a learned rule; write a report; put the report in the outbox,
        addressed only to the owner.
 NEVER  delete files or ledger rows, drop/alter tables (also refused by the
@@ -29,7 +31,7 @@ READ, WRITE, FORBIDDEN = "read", "write", "forbidden"
 TOOL_CLASS = {
     "read_delivery": READ, "parse": READ, "query_ledger": READ, "llm": READ,
     "commit_batch": WRITE, "move_file": WRITE, "learn_format": WRITE, "learn_payees": WRITE,
-    "write_report": WRITE, "send_report": WRITE,
+    "write_report": WRITE, "send_report": WRITE, "write_switch_form": WRITE, "file_offers": WRITE,
     "delete_file": FORBIDDEN, "delete_rows": FORBIDDEN, "drop_table": FORBIDDEN, "send_email": FORBIDDEN,
     "pay": FORBIDDEN, "transfer_money": FORBIDDEN, "fetch_url": FORBIDDEN, "execute": FORBIDDEN,
     "change_payee_details": FORBIDDEN,
@@ -92,6 +94,13 @@ class Policy:
                 raise Denied(tool, f"destination {dest} is outside archive/, quarantine/, held/ and ignored/")
             if not (self.home in src.parents):
                 raise Denied(tool, "source is outside the Tallyman home")
+        if tool == "write_switch_form":
+            dest = Path(args["dest"]).resolve()
+            if dest.parent != self.home / "held" or not dest.name.startswith("switch-"):
+                raise Denied(tool, "a switch form may only be written to held/ (switch-*.txt), never sent or submitted")
+        if tool == "file_offers":
+            if Path(args["dest"]).resolve().parent != self.home / "offers":
+                raise Denied(tool, "price lists may only be filed in offers/")
         if tool == "send_report":
             to = [a.strip().lower() for a in args.get("to", [])]
             if not to or any(a != self.owner for a in to):

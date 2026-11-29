@@ -363,14 +363,16 @@ const spinner = () => '<svg class="i spin" viewBox="0 0 16 16" aria-hidden="true
 const tally = () => '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.4 3.6v8.8M6.9 3.6v8.8M9.4 3.6v8.8M11.9 3.6v8.8M2.8 10.6l10.6-5.2" stroke="#fff" stroke-width="1.45" stroke-linecap="round" fill="none"/></svg>';
 
 const STEPS = ["receive", "identify", "firewall", "map", "verify", "dedupe", "categorize", "commit"];
-const ALIAS = {unpack: "receive", document: "identify", health: "verify", bill_check: "verify"};
-const TONE = {imported: "ok", bill_checked: "ok", already_imported: "neutral", ignored: "neutral", held: "warn", bill_mismatch: "warn", quarantined: "warn", stopped: "bad", failed: "bad"};
-const LABEL = {imported: "Imported", bill_checked: "Bill checked", already_imported: "Already imported", ignored: "Ignored", held: "Held for you", bill_mismatch: "Bill mismatch", quarantined: "Quarantined", stopped: "Stopped", failed: "Failed"};
+const ALIAS = {unpack: "receive", document: "identify", health: "verify", bill_check: "verify", renewal: "verify", offers: "verify"};
+const TONE = {imported: "ok", bill_checked: "ok", already_imported: "neutral", ignored: "neutral", held: "warn", bill_mismatch: "warn", quarantined: "warn", stopped: "bad", failed: "bad",
+  switch_ready: "warn", renewal_checked: "ok", offers_filed: "neutral"};
+const LABEL = {imported: "Imported", bill_checked: "Bill checked", already_imported: "Already imported", ignored: "Ignored", held: "Held for you", bill_mismatch: "Bill mismatch", quarantined: "Quarantined", stopped: "Stopped", failed: "Failed",
+  switch_ready: "Switch ready", renewal_checked: "Renewal checked", offers_filed: "Price list filed"};
 const GLYPH = {ok: "check", warn: "warn", bad: "xmark", neutral: "dash"};
 const HOT = new Set(["policy_denied", "killed", "error", "tool_cancelled", "rolled_back", "kill_switch"]);
 const QUIET = new Set(["tool_result", "llm_prompt"]);
 const MUTED = new Set(["tool_error", "mapping_rejected"]);
-const KEY = new Set(["run_start", "run_end", "decision", "verify", "bill_check", "health", "rule_found", "dedupe", "insights", "report_sent", "watch_start",
+const KEY = new Set(["run_start", "run_end", "decision", "verify", "bill_check", "renewal_check", "offers", "approved", "health", "rule_found", "dedupe", "insights", "report_sent", "watch_start",
   "policy_denied", "killed", "kill_switch", "rolled_back", "tool_cancelled", "error", "degraded"]);
 const METHOD = {running_balance: "Running balances", opening_closing: "Opening + transactions = closing", both: "Running balances and opening/closing",
   stated_total: "Sum equals the file's stated total"};
@@ -380,11 +382,12 @@ const ATTN = {
   hostile_text: ["shield", "bad", "Instructions aimed at software"], formula_cell: ["fx", "warn", "Spreadsheet formula made inert"],
   payment_redirect: ["bank", "bad", "Bank details “changed”"], sender_mismatch: ["person", "bad", "Possible impersonation"],
   bill_ok: ["receipt", "ok", "Bill adds up"], bill_mismatch: ["receipt", "warn", "Bill does not add up"],
-  large: ["coin", "warn", "Large payment"], gap: ["excl", "warn", "Gap between statements"], email: ["mail", "warn", "Email"]
+  large: ["coin", "warn", "Large payment"], gap: ["excl", "warn", "Gap between statements"], email: ["mail", "warn", "Email"],
+  renewal_rise: ["trend", "warn", "Renewal price goes up"], cheaper_plan: ["swap", "ok", "Cheaper plan: switch form ready"]
 };
 const UNIQUE_ATTN = new Set(["payment_redirect", "sender_mismatch", "bill_mismatch", "bill_ok"]);
 const MAXROWS = 700;
-const IV = new Set(["step", "verify", "bill_check", "health", "decision", "run_end", "killed", "run_start"]);
+const IV = new Set(["step", "verify", "bill_check", "renewal_check", "offers", "health", "decision", "run_end", "killed", "run_start"]);
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
@@ -463,6 +466,8 @@ function apply(rec, run) {
     case "verify": run.step = "verify"; run.reached.add("verify"); run.verifies++; run.proof = {kind: "verify", d}; break;
     case "bill_check": run.step = "verify"; run.reached.add("verify"); run.proof = {kind: "bill", d}; break;
     case "health": run.reached.add("verify"); run.proof = {kind: "health", d}; break;
+    case "renewal_check": run.step = "verify"; run.reached.add("verify"); run.proof = {kind: "renewal", d}; break;
+    case "offers": run.step = "verify"; run.reached.add("verify"); run.proof = {kind: "offers", d}; break;
     case "dedupe": run.step = "dedupe"; run.reached.add("dedupe"); break;
     case "llm_output":
       run.calls++;
@@ -522,6 +527,8 @@ function cat(k, d) {
     case "llm_output": return "llm";
     case "verify": return d.ok ? "ok" : "bad";
     case "bill_check": return d.ok ? "ok" : "warn";
+    case "renewal_check": case "approved": return "ok";
+    case "offers": return "teal";
     case "health": case "insights": case "degraded": return "warn";
     case "firewall": return fwHit(d) ? "warn" : "teal";
     case "rule_found": case "dedupe": return "teal";
@@ -582,6 +589,9 @@ function brief(k, d) {
     case "decision": return `<b>${esc(pretty(d.decision))}</b> · ${esc(d.why || "")}`;
     case "dedupe": return `${int(d.rows)} rows · ${int(d.new)} new · ${int(d.already_in_ledger)} already in ledger`;
     case "health": return `<span class="warn">${plural((d.problems || []).length, "problem")}</span>: ` + esc((d.problems || []).map((p) => `line ${p.line} ${String(p.kind || "").replace(/_/g, " ")}`).join("; "));
+    case "renewal_check": return d.best ? `<span class="ok">✓ ${esc(d.best.name)}</span> · ${esc(d.best.year)} vs ${esc((d.stay || {}).year)} if you stay · ${esc(d.best.saving)} less${d.ledger && d.ledger.claim_ok === false ? ' · <span class="warn">the notice understates the rise</span>' : ""}` : `no cheaper comparable plan · staying costs ${esc((d.stay || {}).year)}`;
+    case "offers": return `price list ${esc(d.source)} · ${plural((d.offers || []).length, "plan")} filed${(d.excluded || []).length ? ` · ${plural(d.excluded.length, "row")} not usable` : ""}`;
+    case "approved": return `owner approved <b>${esc(d.form)}</b> → own outbox · nothing sent or paid`;
     case "bill_check": return d.ok ? `<span class="ok">✓ bill adds up</span> · total ${esc(d.total)}` : `<span class="warn">✗ bill does not add up</span> · ${esc((d.problems || []).join("; "))}`;
     case "insights": return `<span class="warn">${plural((d.flags || []).length, "item")}</span> for you: ` + esc((d.flags || []).map((f) => String(f.kind || "").replace(/_/g, " ")).join(", "));
     case "policy_denied": return `<b>DENIED</b> ${esc(d.tool)}: ${esc(d.reason)}`;
@@ -763,6 +773,23 @@ function proofGroup(r) {
     return `<section class="grp">${h}<div class="proof tone-${ok ? "ok" : "bad"}">${svg(ok ? "check" : "xmark", "big")}<div><div class="t">${ok ? "Adds up" : "Does not add up"}</div>` +
       `<div class="m">${esc(METHOD[d.method] || (d.method ? pretty(d.method) : "Balance check"))} · read by ${esc(d.source || "?")}${esc(tries)}</div>` +
       `<div class="dt">${esc(d.detail || "")}</div>${chips ? `<div class="chips">${chips}</div>` : ""}</div></div></section>`;
+  }
+  if (p.kind === "renewal") {
+    const ok = !!d.best, st = d.stay || {};
+    const lines = [`<tr class="tot"><td>Stay: ${esc(st.name)}</td><td>${esc(st.year)}</td></tr>`].concat((d.candidates || []).slice(0, 4)
+      .map((c) => `<tr${ok && c.name === d.best.name ? ' class="tot"' : ""}><td>${ok && c.name === d.best.name ? "✓ " : ""}${esc(c.name)}</td><td>${esc(c.year)}</td></tr>`)).join("");
+    const notes = (d.excluded || []).slice(0, 3).map((x) => `${esc(x.name)} (${esc(x.why)})`).join("; ");
+    return `<section class="grp">${h}<div class="proof tone-${ok ? "ok" : "warn"}">${svg(ok ? "check" : "warn", "big")}<div><div class="t">${ok ? "Cheaper plan found" : "No cheaper plan"}</div>` +
+      `<div class="m">cost of the next 12 months${ok ? ` · ${esc(d.best.saving)} less than staying` : ""}</div>` +
+      `${d.ledger && d.ledger.note ? `<div class="dt">${esc(d.ledger.note[0].toUpperCase() + d.ledger.note.slice(1))}.</div>` : ""}<table class="lines">${lines}</table>` +
+      `${notes ? `<div class="dt muted">Not considered: ${notes}</div>` : ""}${d.form ? `<div class="dt">Switch form filled in <b>${esc(d.form)}</b>, waiting for <b>tallyman approve</b>. Nothing sent or paid.</div>` : ""}</div></div></section>`;
+  }
+  if (p.kind === "offers") {
+    const lines = (d.offers || []).slice(0, 6).map((o) => `<tr><td>${esc(o.name)}</td><td>${esc(o.year)}</td></tr>`).join("");
+    const notes = (d.excluded || []).slice(0, 3).map((x) => `${esc(x.name)} (${esc(x.why)})`).join("; ");
+    return `<section class="grp">${h}<div class="proof tone-ok">${svg("check", "big")}<div><div class="t">Price list filed</div>` +
+      `<div class="m">${plural((d.offers || []).length, "plan")} · cost of the next 12 months</div><table class="lines">${lines}</table>` +
+      `${notes ? `<div class="dt muted">Not usable: ${notes}</div>` : ""}</div></div></section>`;
   }
   if (p.kind === "bill") {
     const ok = !!d.ok;

@@ -249,7 +249,9 @@
   .k-tool_call { --k: var(--text-2); --kb: var(--neutral-bg); }
   .k-tool_result, .k-llm_prompt, .k-tool_error, .k-mapping_rejected, .k-firewall { --k: var(--text-3); --kb: transparent; }
   .k-firewall.hit, .k-insights, .k-health, .k-degraded, .k-bill_check.no { --k: var(--amber); --kb: var(--amber-bg); }
-  .k-verify, .k-bill_check { --k: var(--green); --kb: var(--green-bg); }
+  .k-verify, .k-bill_check, .k-renewal_check, .k-approved { --k: var(--green); --kb: var(--green-bg); }
+  .k-offers { --k: var(--accent-2); --kb: var(--accent-bg); }
+  .billt tr.best td { color: var(--green); font-weight: 600; } .billt tr.stay td { color: var(--text-2, inherit); }
   .k-verify.no { --k: var(--red); --kb: var(--red-bg); }
   .k-decision { --k: var(--violet); --kb: var(--violet-bg); }
   .k-llm_output { --k: var(--cyan); --kb: var(--cyan-bg); }
@@ -526,17 +528,20 @@
 const THEME = "studio";
 const STAGES = ["receive", "identify", "firewall", "map", "verify", "dedupe", "categorize", "commit"];
 const STAGE_NAME = {receive: "Receive", identify: "Identify", firewall: "Firewall", map: "Map", verify: "Verify", dedupe: "Dedupe", categorize: "Categorize", commit: "Commit"};
-const ALIAS = {unpack: "receive", document: "identify", health: "verify", bill_check: "verify"};
+const ALIAS = {unpack: "receive", document: "identify", health: "verify", bill_check: "verify", renewal: "verify", offers: "verify"};
 const OUTCOME = {
   imported: ["Imported", "ok"], bill_checked: ["Bill checked", "ok"], already_imported: ["Already imported", "neutral"],
   ignored: ["Ignored", "neutral"], held: ["Held", "warn"], bill_mismatch: ["Bill mismatch", "warn"],
   quarantined: ["Quarantined", "warn"], stopped: ["Stopped", "bad"], failed: ["Failed", "bad"],
+  switch_ready: ["Switch ready", "warn"], renewal_checked: ["Renewal checked", "ok"], offers_filed: ["Price list filed", "neutral"],
 };
 const DEC = {
   proven: ["Proven", "ok"], quarantine: ["Quarantined", "warn"], hold: ["Held for you", "warn"], ignore: ["Nothing to import", "neutral"],
   bill_checked: ["Bill adds up", "ok"], bill_mismatch: ["Bill does not add up", "warn"], learned_format: ["Layout learned", "info"],
   flag_fraud_risk: ["Possible payment-redirection fraud", "bad"], flag_impersonation: ["Sender does not match", "bad"],
   data_breaks_not_mapping: ["The data breaks, not the reading", "warn"], skip: ["Skipped", "neutral"],
+  hold_for_approval: ["Switch form ready: waiting for your approval", "warn"], renewal_checked: ["Renewal checked", "ok"],
+  file_offers: ["Price list filed", "info"],
 };
 const ATT = {
   duplicate_charge: ["Possible duplicate charge", "warn", "copy"], price_change: ["A price went up", "warn", "trend"],
@@ -546,6 +551,7 @@ const ATT = {
   bill_ok: ["Bill adds up", "ok", "check"], bill_mismatch: ["Bill does not add up", "warn", "receipt"],
   transfer: ["Transfer matched", "info", "swap"], gap: ["Gap between statements", "warn", "alert"],
   quarantined: ["Quarantined", "warn", "lock"],
+  renewal_rise: ["Renewal price goes up", "warn", "trend"], cheaper_plan: ["Cheaper plan: switch form ready", "ok", "swap"],
 };
 const SEC_KINDS = new Set(["hostile_text", "formula_cell", "payment_redirect", "sender_mismatch"]);
 const SRC = {rule: "learned rule", heuristic: "built-in heuristics", model: "the model", search: "proof-guided search", "model+search": "model + search"};
@@ -805,6 +811,20 @@ function ingest(rec) {
       stage(r, "verify").state = d.ok ? "done" : "failed";
       setDetail(r, "verify", d.ok ? `✓ bill adds up · ${d.total}` : "✗ the bill does not add up");
       break;
+    case "renewal_check":
+      if (!r) break;
+      enter(r, "verify");
+      r.proof = {type: "renewal", d};
+      stage(r, "verify").state = "done";
+      setDetail(r, "verify", d.best ? `✓ ${d.best.name}: ${d.best.saving} less a year` : "✓ no cheaper comparable plan");
+      break;
+    case "offers":
+      if (!r) break;
+      enter(r, "verify");
+      r.proof = {type: "offers", d};
+      stage(r, "verify").state = "done";
+      setDetail(r, "verify", `${plural((d.offers || []).length, "plan")} filed for renewals`);
+      break;
     case "insights": for (const f of d.flags || []) attention(f.kind, f.message, r, rec.ts); break;
     case "policy_denied":
       if (r) r.denied++; else S.sysDenied++;
@@ -868,6 +888,9 @@ function detail(k, d) {
     case "health": return `${plural((d.problems || []).length, "problem")} · ` + (d.problems || []).map((p) => `line ${esc(p.line)} ${esc(p.kind)}`).join(" · ");
     case "bill_check": return d.ok ? `<span class="ok">✓ bill adds up</span> · total ${esc(d.total)}` : `<span class="no">✗ bill does not add up</span> · ${esc((d.problems || []).join("; "))}`;
     case "insights": return (d.flags || []).map((f) => `<b class="hi">${esc(f.kind)}</b> ${esc(f.message)}`).join("<br>");
+    case "renewal_check": return (d.best ? `<span class="ok">✓ ${esc(d.best.name)}</span> · ${esc(d.best.year)} vs ${esc((d.stay || {}).year)} if you stay · <b class="hi">${esc(d.best.saving)} less</b>` : `no cheaper comparable plan · staying costs ${esc((d.stay || {}).year)}`) + (d.ledger && d.ledger.claim_ok === false ? ` <span class="dim">·</span> <span class="no">the notice understates the rise</span>` : "");
+    case "offers": return `price list ${esc(d.source)} · ${plural((d.offers || []).length, "plan")} filed${(d.excluded || []).length ? ` · ${plural(d.excluded.length, "row")} not usable` : ""}`;
+    case "approved": return `owner approved <span class="fn">${esc(d.form)}</span> → own outbox ${esc(d.outbox || "")} · nothing sent or paid`;
     case "policy_denied": return `DENIED <span class="fn">${esc(d.tool)}</span>: ${esc(d.reason)}`;
     case "rolled_back": return `rolled back · ${esc(d.note)}`;
     case "killed": return `■ ${esc(d.reason)} · ${esc(d.note)}`;
@@ -1015,7 +1038,7 @@ function renderDeliveries() {
   setText("#d-count", S.order.length);
   const c = {};
   for (const id of S.order) { const r = S.runs.get(id); const o = r.outcome || "running"; c[o] = (c[o] || 0) + 1; }
-  const order = ["running", "imported", "already_imported", "bill_checked", "quarantined", "bill_mismatch", "held", "ignored", "stopped", "failed"];
+  const order = ["running", "imported", "already_imported", "bill_checked", "renewal_checked", "switch_ready", "offers_filed", "quarantined", "bill_mismatch", "held", "ignored", "stopped", "failed"];
   setHTML("#sumchips", order.filter((o) => c[o]).map((o) => {
     const [lab, tone] = o === "running" ? ["running", "run"] : (OUTCOME[o] || [o, "neutral"]);
     return `<span class="badge tone-${tone}">${c[o]} ${esc(lab.toLowerCase())}</span>`;
@@ -1049,6 +1072,23 @@ function proofHTML(r) {
     return `<div class="pbig ${ok ? "ok" : "warn"}"><span class="pic tone-${ok ? "ok" : "warn"}">${ok ? ICON.check : ICON.x}</span>${ok ? "Bill adds up" : "Bill does not add up"}<span class="grow"></span><span class="chip">${ok ? "total " + esc(d.total) : "lines say " + esc(d.expected)}</span></div>` +
       (ok ? "" : `<p>${esc((d.problems || []).join(" "))}</p>`) + (rows ? `<table class="billt">${rows}</table>` : "") + (d.encoding ? `<p>${esc(d.encoding)}</p>` : "");
   }
+  if (p.type === "renewal") {
+    const d = p.d, ok = !!d.best, st = d.stay || {};
+    const rows = [`<tr class="stay"><td>Stay: ${esc(st.name)}<span class="role">renew</span></td><td class="amt">${esc(st.year)}</td></tr>`]
+      .concat((d.candidates || []).slice(0, 4).map((c) => `<tr class="${ok && c.name === d.best.name ? "best" : ""}"><td>${esc(c.name)}</td><td class="amt">${esc(c.year)}</td></tr>`)).join("");
+    return `<div class="pbig ${ok ? "ok" : "warn"}"><span class="pic tone-${ok ? "ok" : "warn"}">${ok ? ICON.check : ICON.info}</span>${ok ? "Cheaper plan found" : "No cheaper plan"}<span class="grow"></span><span class="chip">${ok ? esc(d.best.saving) + " less" : "renewal"}</span></div>` +
+      (d.ledger && d.ledger.note ? `<p>${esc(d.ledger.note[0].toUpperCase() + d.ledger.note.slice(1))}.</p>` : "") +
+      `<table class="billt">${rows}</table>` +
+      ((d.excluded || []).length ? `<p>Not considered: ${d.excluded.slice(0, 3).map((x) => `${esc(x.name)} (${esc(x.why)})`).join("; ")}</p>` : "") +
+      (d.form ? `<p>Switch form filled in <code>${esc(d.form)}</code>: waiting for <code>tallyman approve</code>. Nothing sent or paid.</p>` : "");
+  }
+  if (p.type === "offers") {
+    const d = p.d;
+    const rows = (d.offers || []).slice(0, 6).map((o) => `<tr><td>${esc(o.name)}</td><td class="amt">${esc(o.year)}</td></tr>`).join("");
+    return `<div class="pbig ok"><span class="pic tone-ok">${ICON.check}</span>${plural((d.offers || []).length, "plan")} filed<span class="grow"></span><span class="chip">next 12 months</span></div>` +
+      (rows ? `<table class="billt">${rows}</table>` : "") +
+      ((d.excluded || []).length ? `<p>Not usable: ${d.excluded.slice(0, 3).map((x) => `${esc(x.name)} (${esc(x.why)})`).join("; ")}</p>` : "");
+  }
   if (p.type === "health") {
     const d = p.d, probs = d.problems || [];
     return `<div class="pbig bad"><span class="pic tone-bad">${ICON.x}</span>${plural(probs.length, "broken line")}<span class="grow"></span><span class="chip">health report</span></div>` +
@@ -1073,7 +1113,7 @@ function renderRun() {
   $("#run-file").title = r.file;
   const [lab, tone] = outcomeOf(r);
   setHTML("#run-badge", `<span class="badge tone-${tone}" title="${esc(r.dest ? "filed in " + r.dest : lab)}">${esc(lab)}</span>`);
-  setText("#proof-src", r.proof && r.proof.type === "verify" ? `read by ${SRC[r.proof.d.source] || r.proof.d.source}` : r.proof && r.proof.type === "bill" ? "bill arithmetic" : r.proof ? "line by line" : "");
+  setText("#proof-src", r.proof && r.proof.type === "verify" ? `read by ${SRC[r.proof.d.source] || r.proof.d.source}` : r.proof && r.proof.type === "bill" ? "bill arithmetic" : r.proof && r.proof.type === "renewal" ? "next 12 months" : r.proof && r.proof.type === "offers" ? "price list" : r.proof ? "line by line" : "");
   setHTML("#run-sub", `<b id="run-time">${elapsed(r).toFixed(1)}s</b> · ${plural(r.tools, "tool call")} · ${r.llm ? `${plural(r.llm, "model call")} · ${fmt(r.tokens)} tokens` : "no model call"}`);
   const last = r.decisions[r.decisions.length - 1];
   const dec = $("#run-dec");

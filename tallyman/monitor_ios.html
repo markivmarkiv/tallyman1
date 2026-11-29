@@ -454,7 +454,7 @@ const TONE = { green: "var(--green)", gray: "var(--gray)", orange: "var(--orange
 /* ---- vocabulary ---- */
 const STEPS = ["receive", "identify", "firewall", "map", "verify", "dedupe", "categorize", "commit"];
 const STEP_TITLE = ["Receive", "Identify", "Firewall", "Map", "Verify", "Dedupe", "Categorize", "Commit"];
-const ALIAS = { unpack: "receive", document: "identify", health: "verify", bill: "verify", bill_check: "verify" };
+const ALIAS = { unpack: "receive", document: "identify", health: "verify", bill: "verify", bill_check: "verify", renewal: "verify", offers: "verify" };
 const VER = STEPS.indexOf("verify");
 const OUT = {
   imported: { label: "Imported", tone: "green", icon: "check" },
@@ -466,6 +466,9 @@ const OUT = {
   quarantined: { label: "Quarantined", tone: "orange", icon: "x" },
   stopped: { label: "Stopped", tone: "red", icon: "stop" },
   failed: { label: "Failed", tone: "red", icon: "bolt" },
+  switch_ready: { label: "Switch ready: waiting for you", tone: "orange", icon: "pause" },
+  renewal_checked: { label: "Renewal checked", tone: "green", icon: "check" },
+  offers_filed: { label: "Price list filed", tone: "gray", icon: "check" },
 };
 const outMeta = (o) => OUT[o] || { label: String(o || "done").replace(/_/g, " "), tone: "gray", icon: "check" };
 const ATT = {
@@ -482,13 +485,16 @@ const ATT = {
   bill_mismatch: { t: "Bill doesn't add up", c: "orange", i: "receipt" },
   transfer: { t: "Transfer matched", c: "blue", i: "transfer" },
   gap: { t: "Gap between statements", c: "orange", i: "calendar" },
+  renewal_rise: { t: "Renewal price goes up", c: "orange", i: "trend" },
+  cheaper_plan: { t: "Cheaper plan: switch form ready", c: "green", i: "transfer" },
 };
 const DERIVED = new Set(["payment_redirect", "sender_mismatch", "bill_ok", "bill_mismatch", "hidden_text"]);
-const TOAST_KINDS = new Set(["payment_redirect", "sender_mismatch", "hostile_text", "hidden_text", "bill_mismatch", "duplicate_charge"]);
+const TOAST_KINDS = new Set(["payment_redirect", "sender_mismatch", "hostile_text", "hidden_text", "bill_mismatch", "duplicate_charge", "cheaper_plan"]);
 const DECISION = { proven: "Proven", learned_format: "Learned the layout", quarantine: "Quarantine", hold: "Hold for the owner",
   ignore: "Ignore: nothing to import", bill_checked: "Bill checked", bill_mismatch: "Bill doesn't add up",
   flag_fraud_risk: "Flag: possible fraud", flag_impersonation: "Flag: possible impersonation",
-  data_breaks_not_mapping: "The data is broken, not the reading", skip: "Skip" };
+  data_breaks_not_mapping: "The data is broken, not the reading", skip: "Skip",
+  hold_for_approval: "Switch form ready: waiting for your approval", renewal_checked: "Renewal checked", file_offers: "Price list filed" };
 const decisionName = (d) => DECISION[d] || String(d || "").replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
 const SRC = { rule: "learned rule · no model", heuristic: "built-in heuristics", model: "read by the local model",
   search: "proof-guided search", "model+search": "model + search" };
@@ -501,12 +507,14 @@ const KTAG = {
   health: ["health", "orange"], bill_check: ["bill", "green"], insights: ["attention", "orange"], policy_denied: ["denied", "red"],
   rolled_back: ["rollback", "red"], killed: ["stopped", "red"], kill_switch: ["kill switch", "red"], error: ["error", "red"],
   run_end: ["done", "green"], report_sent: ["report", "blue"],
+  renewal_check: ["renewal", "green"], offers: ["prices", "teal"], approved: ["approved", "green"],
 };
 const QUIET = new Set(["tool_result", "llm_prompt", "tool_error", "mapping_rejected"]);
 const HOT = new Set(["policy_denied", "killed", "kill_switch", "tool_cancelled", "rolled_back", "error"]);
 const STEP_TEXT = { receive: "Receiving the delivery", unpack: "Unpacking the email", identify: "Identifying the format",
   document: "Reading it as a document", firewall: "Scanning for hidden instructions", map: "Working out the columns",
   verify: "Checking the arithmetic", bill: "Checking the bill's arithmetic", health: "Listing the broken lines",
+  renewal: "Comparing the renewal with your ledger and the plans on offer", offers: "Filing a price list",
   dedupe: "Skipping rows already in the ledger", categorize: "Categorising payees", commit: "Writing to the ledger in one transaction" };
 
 /* ---- state ---- */
@@ -589,6 +597,8 @@ function add(rec) {
         : `${r ? r.file + ": " : ""}${(d.problems || []).join(" ") || `states ${d.total} but its lines add up to ${d.expected}`}` }, r, ts, true);
       break;
     case "health": if (r) { r.idx = VER; r.step = "health"; } S.proof = { type: "health", d, run: r && r.id }; break;
+    case "renewal_check": if (r) { r.idx = VER; r.step = "renewal"; } S.proof = { type: "renewal", d, run: r && r.id }; break;
+    case "offers": if (r) { r.idx = VER; r.step = "offers"; } S.proof = { type: "offers", d, run: r && r.id }; break;
     case "llm_output":
       if (r) { r.waiting = null; if (d.budget) { r.tokens = Math.max(r.tokens, d.budget.tokens || 0); r.cost = Math.max(r.cost, d.budget.cost_usd || 0); } }
       break;
@@ -662,6 +672,9 @@ function brief(k, d) {
     case "dedupe": return `${fmt(d.rows)} rows · ${fmt(d.new)} new · ${fmt(d.already_in_ledger)} already in the ledger`;
     case "health": return `${plural((d.problems || []).length, "broken line")}: ` + (d.problems || []).map((p) => `line ${p.line} ${String(p.kind).replace(/_/g, " ")}`).join(", ");
     case "bill_check": return d.ok ? `Bill adds up: total ${d.total}` : `Bill doesn't add up: ${(d.problems || []).join("; ")}`;
+    case "renewal_check": return d.best ? `${d.best.name}: ${d.best.year} for 12 months vs ${(d.stay || {}).year} if you stay, ${d.best.saving} less` : `No cheaper comparable plan; staying costs ${(d.stay || {}).year}`;
+    case "offers": return `Price list ${d.source}: ${plural((d.offers || []).length, "plan")} filed`;
+    case "approved": return `You approved ${d.form}: moved to your own outbox; nothing sent or paid`;
     case "insights": return `${plural((d.flags || []).length, "thing")} for your attention: ` + (d.flags || []).map((f) => (ATT[f.kind] || { t: f.kind }).t.toLowerCase()).join(", ");
     case "policy_denied": return `Denied ${d.tool}: ${d.reason}`;
     case "rolled_back": return `Rolled back, ledger unchanged: ${d.note || ""}`;
@@ -697,7 +710,8 @@ function segStates(r) {
   const docSkip = (s) => ["map", "dedupe", "categorize", "commit"].includes(s);
   switch (o) {
     case "imported": case "already_imported": return new Array(n).fill("ok");
-    case "bill_checked": return STEPS.map((s) => docSkip(s) ? "skip" : "ok");
+    case "bill_checked": case "renewal_checked": case "offers_filed": return STEPS.map((s) => docSkip(s) ? "skip" : "ok");
+    case "switch_ready": return STEPS.map((s) => s === "verify" ? "ok" : docSkip(s) ? "skip" : "ok");
     case "bill_mismatch": return STEPS.map((s) => s === "verify" ? "warn" : docSkip(s) ? "skip" : "ok");
     case "ignored": return STEPS.map((_, i) => i <= last ? "ok" : "skip");
     case "held": case "quarantined": return STEPS.map((_, i) => i < last ? "ok" : i === last ? "warn" : "skip");
@@ -812,6 +826,22 @@ function proofCell() {
       title: d.ok ? "The bill adds up" : "The bill doesn't add up", strong: true,
       extra: `<div class="receipt">${lines}</div>` + (d.ok ? "" : (d.problems || []).map((x) => `<div class="problem">${esc(x)}</div>`).join("")) });
   }
+  if (p.type === "renewal") {
+    const ok = !!d.best, st = d.stay || {};
+    const lines = `<div class="rl"><span>Stay: ${esc(st.name)}</span><span>${esc(st.year)}</span></div>`
+      + (d.candidates || []).slice(0, 4).map((c) => `<div class="rl${ok && c.name === d.best.name ? " total" : ""}"><span>${esc(c.name)}</span><span>${esc(c.year)}</span></div>`).join("");
+    return cellHTML({ icon: ic(ok ? "check" : "minus"), tone: ok ? "green" : "gray", round: true, tall: true, eyebrow: `Renewal · <span class="f">${file}</span>`,
+      title: ok ? `${esc(d.best.saving)} less with ${esc(d.best.name)}` : "No cheaper plan", strong: true,
+      extra: (d.ledger && d.ledger.note ? `<div class="eq">${esc(d.ledger.note[0].toUpperCase() + d.ledger.note.slice(1))}.</div>` : "")
+        + `<div class="receipt">${lines}</div>`
+        + (d.form ? `<div class="problem">Switch form filled: ${esc(d.form)}. Waiting for <b>tallyman approve</b>; nothing sent or paid.</div>` : "") });
+  }
+  if (p.type === "offers") {
+    const lines = (d.offers || []).slice(0, 6).map((o) => `<div class="rl"><span>${esc(o.name)}</span><span>${esc(o.year)}</span></div>`).join("");
+    return cellHTML({ icon: ic("check"), tone: "green", round: true, tall: true, eyebrow: `Price list · <span class="f">${file}</span>`,
+      title: plural((d.offers || []).length, "plan") + " filed", strong: true,
+      extra: `<div class="receipt">${lines}</div>` + ((d.excluded || []).length ? `<div class="problem">Not usable: ${d.excluded.slice(0, 3).map((x) => `${esc(x.name)} (${esc(x.why)})`).join("; ")}</div>` : "") });
+  }
   const probs = d.problems || [];
   return cellHTML({ icon: ic("excl"), tone: "orange", round: true, tall: true, eyebrow: `Health · <span class="f">${file}</span>`, title: plural(probs.length, "broken line"), strong: true,
     extra: `<ul class="lines">${probs.slice(0, 6).map((x) => `<li><b>Line ${esc(x.line)}</b>${esc(x.detail)}</li>`).join("")}</ul>`
@@ -922,7 +952,8 @@ function renderSide() {
   for (const r of S.runs.values()) for (const o of r.outcomes) c[o.outcome] = (c[o.outcome] || 0) + 1;
   const running = [...S.runs.values()].filter((r) => !r.done).length;
   const rows = [["imported", "Imported"], ["bill_checked", "Bills checked"], ["quarantined", "Quarantined"], ["bill_mismatch", "Bills that don't add up"],
-    ["held", "Held for you"], ["already_imported", "Already in the ledger"], ["ignored", "Nothing to import"], ["stopped", "Stopped"], ["failed", "Failed"]]
+    ["held", "Held for you"], ["switch_ready", "Switches waiting for you"], ["renewal_checked", "Renewals checked"], ["offers_filed", "Price lists filed"],
+    ["already_imported", "Already in the ledger"], ["ignored", "Nothing to import"], ["stopped", "Stopped"], ["failed", "Failed"]]
     .filter(([k], i) => i < 4 || c[k]);
   setHTML($("sideCard"), rows.map(([k, label]) => `<div class="s-row"><span><i style="--c:${TONE[outMeta(k).tone]}"></i>${esc(label)}</span><b>${fmt(c[k] || 0)}</b></div>`).join("")
     + `<div class="s-row"><span><i style="--c:var(--blue)"></i>Deliveries seen</span><b>${fmt(S.runs.size)}${running && !S.stopped ? " · 1 running" : ""}</b></div>`);

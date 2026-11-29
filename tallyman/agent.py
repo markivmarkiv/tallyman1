@@ -32,7 +32,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Optional
 
-from tallyman import bills, firewall, health, insights, ledger, mapping as mp
+from tallyman import bills, firewall, health, insights, ledger, mapping as mp, renewals
 from tallyman.audit import AuditLog
 from tallyman.killswitch import Killed, KillSwitch
 from tallyman.llm import LLMClient, LLMError
@@ -44,7 +44,8 @@ from tallyman.rules import Rules
 from tallyman.verify import Proof, Txn, is_unverifiable, prove
 
 DEST = {"imported": "archive", "already_imported": "archive", "held": "held", "bill_checked": "archive",
-        "ignored": "ignored"}
+        "ignored": "ignored", "renewal_checked": "archive", "switch_ready": "archive", "offers_filed": "archive"}
+ARCHIVED = {"imported", "already_imported", "bill_checked", "renewal_checked", "switch_ready", "offers_filed"}
 IBAN = re.compile(r"\b[A-Z]{2}\d{2}[A-Z0-9]{10,30}\b")
 MASKED = re.compile(r"(?:[X*•]{4}[\s\-]?){2,3}\d{4}", re.I)
 CARD_HINT = re.compile(r"credit\s*card|card\s*(statement|number|no)|\bvisa\b|mastercard|\bamex\b|kreditkarte|"
@@ -71,6 +72,7 @@ class Result:
     flags: list = field(default_factory=list)
     llm_calls: int = 0
     batch_id: Optional[int] = None
+    dest: str = ""  # overrides DEST[outcome], e.g. a renewal notice with hidden instructions stays in quarantine/
     run_id: str = ""
     sender: str = ""
     tokens: int = 0
@@ -133,6 +135,8 @@ class Agent:
         self.emit(run, "decision", decision=decision, why=why)
 
     def ask(self, run: str, budget: Budget, purpose: str, system: str, user: str, required: list[str]) -> dict:
+        if not getattr(self.llm, "enabled", True):  # switched off: no call, no prompt; callers fall back and say so
+            raise LLMError("model switched off (TALLYMAN_LLM_BASE_URL=off): heuristics and proof-guided search only")
         self.emit(run, "llm_prompt", purpose=purpose, prompt=user[:6000])  # exactly what the model is shown
         reply = self.tool(run, budget, "llm", lambda: self.llm.chat_json(system, user, required, max_tokens=500),
                           {"purpose": purpose, "model": self.llm.model, "prompt_chars": len(user)},
@@ -209,7 +213,7 @@ class Agent:
         if path.suffix.lower() == ".eml":
             return self._email(run, budget, path, data, sha)
         res = self._statement(run, budget, path.name, data, sha)
-        dest = DEST.get(res.outcome, "quarantine")
+        dest = res.dest or DEST.get(res.outcome, "quarantine")
         self._move(run, budget, path, dest, res.reason)
         return [res]
 
@@ -256,7 +260,7 @@ class Agent:
         if not results:
             # no attachment: the body itself may be a bill, something harmless, or something hostile
             r = self._document(run, budget, path.name, None, sha, "an email with no statement attached",
-                               text=em.subject + "\n" + em.body, hidden=em.hidden, email_flags=flags)
+                               text=em.subject + "\n" + em.body, hidden=em.hidden, email_flags=flags, sender=em.sender)
             r.sender = em.sender
             if v.hostile and r.outcome == "ignored":
                 r.outcome, r.reason = "quarantined", "email with no statement attached, carrying instructions aimed at software"
@@ -271,7 +275,8 @@ class Agent:
             merged.append(f)
         results[0].flags = merged
         outs = {r.outcome for r in results}
-        worst = ("archive" if outs <= {"imported", "already_imported", "bill_checked"} else
+        worst = ("quarantine" if any(r.dest == "quarantine" for r in results) else
+                 "archive" if outs <= ARCHIVED else
                  "ignored" if outs <= {"ignored"} else "held" if "held" in outs else "quarantine")
         self._move(run, budget, path, worst, "; ".join(f"{r.file}: {r.outcome}" for r in results))
         ledger.record_delivery(self.db, sha, path.name, "email", "; ".join(f"{r.file}: {r.outcome}" for r in results), run)
@@ -279,7 +284,7 @@ class Agent:
 
     # ------------------------------------------------------------ documents ----
     def _document(self, run: str, budget: Budget, name: str, data: bytes | None, sha: str, why_not_table: str,
-                  text: str | None = None, hidden: str = "", email_flags: list | None = None) -> Result:
+                  text: str | None = None, hidden: str = "", email_flags: list | None = None, sender: str = "") -> Result:
         """Not a statement: a bill to check, something harmless to ignore, or something hostile to quarantine."""
         self.step(run, "document", file=name)
         note = ""
@@ -307,6 +312,9 @@ class Agent:
             flags.append(insights.Flag("hostile_text", "", f"{name} contains instructions aimed at software, {where} "
                                        f"({', '.join(sig)[:120]}). Nothing was done; Tallyman cannot pay, send or "
                                        f"approve anything."))
+        notice = renewals.parse_notice(visible, sender=sender)
+        if notice:
+            return self._renewal(run, budget, name, sha, notice, flags, hostile, sig)
         bill = bills.check(visible)
         if bill.is_bill:
             self.emit(run, "bill_check", ok=bill.ok, total=str(bill.total), expected=str(bill.expected),
@@ -331,6 +339,80 @@ class Agent:
         self.decide(run, "ignore", reason)
         ledger.record_delivery(self.db, sha, name, "ignored", reason, run)
         return Result(name, "ignored", reason, flags=flags)
+
+    # ------------------------------------------------------------ renewals ----
+    def _renewal(self, run: str, budget: Budget, name: str, sha: str, notice: renewals.Notice, flags: list,
+                 hostile: bool, sig: list) -> Result:
+        """Compare with last year (the ledger), find a cheaper comparable plan, fill in the switch, wait for approval.
+        Read from the visible text only; nothing is paid, submitted or sent."""
+        self.step(run, "renewal", file=name, supplier=notice.supplier)
+        key = renewals.supplier_key(notice.supplier)
+        payments = self.tool(run, budget, "query_ledger", lambda: renewals.ledger_payments(self.db, notice.supplier),
+                             {"payee_contains": key}, summarize=lambda p: {"payments": len(p)})
+        offers = renewals.load_offers(self.home / "offers")
+        rc = renewals.compare(notice, payments, offers)
+        cur, fmt = notice.currency, renewals.fmt
+        form = ""
+        if rc.best:
+            slug = re.sub(r"[^a-z0-9]+", "-", notice.supplier.lower()).strip("-")[:40]
+            form = f"switch-{slug}-{(notice.renews_on or dt.date.today()).isoformat()}.txt"
+            dest = self.home / "held" / form
+            lists = sorted({p.source.rsplit(" row ", 1)[0] for p in rc.candidates + rc.excluded
+                            if p.source and p.source != "the notice"})
+            text = renewals.switch_form(rc, form, [f"{name} (visible text only)"] + lists)
+
+            def write() -> str:
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                dest.write_text(text, encoding="utf-8")
+                return f"held/{form}"
+            self.tool(run, budget, "write_switch_form", write, {"dest": str(dest)}, summarize=lambda r: {"written": r})
+        self.emit(run, "renewal_check", **rc.event(f"held/{form}" if form else ""))
+        if payments and notice.new_monthly is not None and rc.ledger_monthly is not None \
+                and notice.new_monthly > rc.ledger_monthly:
+            when = f" (renews {notice.renews_on.isoformat()})" if notice.renews_on else ""
+            flags.append(insights.Flag("renewal_rise", "", f"{notice.supplier}{when}: "
+                                       f"{rc.claim_note[0].upper()}{rc.claim_note[1:]}."))
+        if rc.best:
+            flags.append(insights.Flag("cheaper_plan", "", f"{name}: {rc.best.label} costs {fmt(rc.best.year_cost, cur)} "
+                                       f"for the next 12 months instead of {fmt(rc.stay.year_cost, cur)} if you stay: "
+                                       f"{fmt(rc.saving, cur)} less. Switch form filled in held/{form}; nothing was sent "
+                                       f"or paid. To approve: tallyman approve {form}"))
+        outcome = "switch_ready" if rc.best else "renewal_checked"
+        reason = rc.summary
+        if form:
+            reason += f" Switch form filled: held/{form}; nothing sent or paid; waiting for `tallyman approve {form}`."
+        if hostile:
+            reason += (f" Instructions aimed at software in the notice ({', '.join(sig)[:80]}) were ignored; only the "
+                       f"visible text was used, and the file is kept in quarantine/ as evidence.")
+        self.decide(run, "hold_for_approval" if rc.best else "renewal_checked", reason)
+        ledger.record_delivery(self.db, sha, name, outcome, reason, run)
+        return Result(name, outcome, reason, flags=flags, dest="quarantine" if hostile else "")
+
+    def _offers(self, run: str, budget: Budget, name: str, table: Table, hostile_rows: set, sha: str) -> Result:
+        """A price list (a comparison site's export): filed for renewal checks, nothing to import."""
+        self.step(run, "offers", file=name, rows=len(table.rows))
+        offers, excluded = renewals.parse_offers(table.headers, table.rows, name, hostile_rows)
+        folder = self.home / "offers"
+        dest = folder / f"{sha[:12]}.json"
+        self.tool(run, budget, "file_offers",
+                  lambda: str(renewals.save_offers(folder, name, dt.date.today().isoformat(), offers, excluded, sha)
+                              .relative_to(self.home)),
+                  {"dest": str(dest), "offers": len(offers)}, summarize=lambda r: {"saved": r})
+        fmt = renewals.fmt
+        self.emit(run, "offers", source=name,
+                  offers=[{"name": o.label, "year": fmt(o.year_cost), "how": o.how} for o in offers][:12],
+                  excluded=[{"name": o.label, "why": o.excluded} for o in excluded][:12])
+        flags = []
+        bad = [o for o in excluded if "instructions" in o.excluded]
+        if bad:
+            flags.append(insights.Flag("hostile_text", "", f"{name}: the row for {bad[0].label} carries instructions aimed "
+                                       f"at software; it was never considered and never shown to the model."))
+        reason = f"a price list with {len(offers)} plan(s), filed for renewal checks; nothing to import"
+        if excluded:
+            reason += "; not usable: " + "; ".join(f"{o.label} ({o.excluded})" for o in excluded)[:200]
+        self.decide(run, "file_offers", reason)
+        ledger.record_delivery(self.db, sha, name, "offers_filed", reason, run)
+        return Result(name, "offers_filed", reason, flags=flags)
 
     # ------------------------------------------------------------ statement ----
     def _statement(self, run: str, budget: Budget, name: str, data: bytes, sha: str, parent: str = "") -> Result:
@@ -385,6 +467,9 @@ class Agent:
                   formula_cells=formulas,
                   note=("hostile rows stay in the file as inert data (needed for the balance proof) but are never shown "
                         "to the model; hostile lines around the table are ignored") if hits or dropped else "")
+
+        if renewals.looks_like_offers(table.headers):
+            return self._offers(run, budget, name, table, hostile_rows, sha)
 
         # ---- MAP + VERIFY --------------------------------------------------
         fp = mp.fingerprint(table)

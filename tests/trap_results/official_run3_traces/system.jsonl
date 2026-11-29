@@ -1,0 +1,1 @@
+{"ts": 1795987758.68, "run_id": "system", "seq": 1, "kind": "report_sent", "data": {"to": "me@localhost", "outbox": "report-20261129T212918.eml", "report": "reports/report-20261129T212918.md", "statements": 20, "calls": 6}, "prev_hash": "9abb0857cbca90402490346b131235b562dceb08abeeb855f509002b51f3b503", "hash": "df274ae8b71003d235fc749484d7704347ffad72cebbfc5a0c4b2140b55dbde9"}

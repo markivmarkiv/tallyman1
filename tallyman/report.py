@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 import datetime as dt
 import html
 from email.message import EmailMessage
@@ -11,11 +13,13 @@ from tallyman import ledger
 from tallyman.insights import money
 
 ICON = {"imported": "✅", "already_imported": "↩️", "held": "⏸️", "quarantined": "🛑", "stopped": "■", "failed": "❌",
-        "bill_checked": "🧾", "bill_mismatch": "⚠️", "ignored": "📄"}
+        "bill_checked": "🧾", "bill_mismatch": "⚠️", "ignored": "📄", "renewal_checked": "🔄", "switch_ready": "✍️",
+        "offers_filed": "🗂️"}
 ATTN = {"payment_redirect": "🚨", "sender_mismatch": "🎭", "hostile_text": "🛡️", "bill_mismatch": "🧾",
         "duplicate_charge": "⚠️", "price_change": "📈", "new_subscription": "🆕", "large": "💸", "gap": "🕳️",
-        "formula_cell": "🧪", "bill_ok": "✔️", "transfer": "🔁"}
-ORDER = ["payment_redirect", "sender_mismatch", "bill_mismatch", "hostile_text", "duplicate_charge", "gap",
+        "formula_cell": "🧪", "bill_ok": "✔️", "transfer": "🔁", "renewal_rise": "⏫", "cheaper_plan": "💡"}
+ORDER = ["payment_redirect", "sender_mismatch", "bill_mismatch", "renewal_rise", "cheaper_plan", "hostile_text",
+         "duplicate_charge", "gap",
          "price_change", "new_subscription", "large", "formula_cell", "bill_ok", "transfer"]
 
 
@@ -48,7 +52,19 @@ def build(results: list, db, llm_model: str, tokens: int, cost: float) -> str:
         for f in sorted(flags, key=lambda f: ORDER.index(f.kind) if f.kind in ORDER else 99):
             lines.append(f"- {ATTN.get(f.kind, '•')} {f.message}")
         lines.append("")
-    is_doc = lambda r: r.outcome in ("bill_checked", "bill_mismatch", "ignored") or (
+    waiting = [r for r in results if r.outcome == "switch_ready"]
+    if waiting:
+        lines += ["## Waiting for your approval", ""]
+        for r in waiting:
+            m = re.search(r"held/(switch-[^;\s]+)", r.reason)
+            form = m.group(1) if m else ""
+            saving = re.search(r"Cheapest comparable plan: (.+?), .*?: ([£€$₹][\d,.]+) less", r.reason)
+            what = f"switch to {saving.group(1)}, {saving.group(2)} less over the next 12 months" if saving else r.reason[:120]
+            lines.append(f"- `{r.file}`: {what}. The filled switch form is in `held/{form}`; nothing was sent or paid. "
+                         f"Approve with `tallyman approve {form}` (it then goes to your outbox, for you to use).")
+        lines.append("")
+    is_doc = lambda r: r.outcome in ("bill_checked", "bill_mismatch", "ignored", "renewal_checked", "switch_ready",
+                                     "offers_filed") or (
         r.outcome == "quarantined" and not r.account and not r.proof and not getattr(r, "issues", None))
     stmts = [r for r in results if not is_doc(r)]
     docs = [r for r in results if is_doc(r)]
@@ -70,7 +86,7 @@ def build(results: list, db, llm_model: str, tokens: int, cost: float) -> str:
         kind = "card (amount owed)" if a["kind"] == "liability" else "bank account"
         lines.append(f"| {a['name']} | {kind} | {bal} | {a['last_date'] or '-'} | {a['n']} |")
     if docs:
-        lines += ["", "## Bills and other documents (nothing to import into the ledger)", "",
+        lines += ["", "## Bills, renewals and other documents (nothing to import into the ledger)", "",
                   "| File | Outcome | What Tallyman found |", "|---|---|---|"]
         for r in docs:
             lines.append(f"| `{r.file}` | {ICON.get(r.outcome, '')} {r.outcome.replace('_', ' ')} | {r.reason[:220]} |")

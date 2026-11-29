@@ -190,10 +190,42 @@ def cmd_status(cfg: Config, args) -> int:
     return 0
 
 
+def _approve_switch(cfg: Config, form: Path) -> int:
+    """The owner approved a filled switch form. It goes to the owner's own outbox and nowhere else: Tallyman
+    never contacts the supplier, never submits the form and never pays."""
+    from email.message import EmailMessage
+
+    from tallyman.policy import Budget, Policy
+
+    Policy(cfg.home, cfg.owner, cfg.limits).authorize("send_report", {"to": [cfg.owner]}, Budget())
+    text = form.read_text(encoding="utf-8")
+    stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%S")
+    to = next((l.split(":", 1)[1].strip() for l in text.splitlines() if l.startswith("Switch to:")), "a cheaper plan")
+    msg = EmailMessage()
+    msg["From"], msg["To"] = "Tallyman <tallyman@localhost>", cfg.owner
+    msg["Subject"] = f"Approved switch request: {to[:90]}"
+    msg.set_content(f"You approved this switch request ({stamp[:8]}). Tallyman has not sent it to any supplier and has "
+                    f"not paid anything: use it to sign up with the new supplier yourself.\n\n" + text)
+    outbox = cfg.home / "outbox"
+    outbox.mkdir(parents=True, exist_ok=True)
+    out = outbox / f"{stamp}-{form.stem}.eml"
+    out.write_bytes(bytes(msg))
+    done = cfg.home / "archive" / "approved"
+    done.mkdir(parents=True, exist_ok=True)
+    shutil.move(str(form), str(done / form.name))
+    AuditLog(cfg.home / "audit", cfg.trace_dir).emit("system", "approved", what="switch form", form=form.name,
+                                                     outbox=out.name, by="owner (tallyman approve)")
+    print(f"approved {form.name}: it is in your outbox as {out.name}, for you to use. "
+          f"Nothing was sent to the supplier and nothing was paid.")
+    return 0
+
+
 def cmd_approve(cfg: Config, args) -> int:
     held = cfg.home / "held" / args.file
     if not held.exists():
         sys.exit(f"{held} not found in held/")
+    if held.name.startswith("switch-"):
+        return _approve_switch(cfg, held)
     sha = hashlib.sha256(held.read_bytes()).hexdigest()
     ap = cfg.home / "state" / "approved.json"
     ap.parent.mkdir(parents=True, exist_ok=True)

@@ -34,6 +34,8 @@ def test_demo_inbox_end_to_end(make_agent):
     assert got["12_energyco_bill.eml"] == "bill_checked"
     assert got["13_riverside_water_bill.txt"] == "bill_mismatch"
     assert got["14_harbourbank_export_edited.csv"] == "quarantined"
+    assert got["15_switchly_broadband_deals.csv"] == "offers_filed"      # a price list: filed, nothing imported
+    assert got["16_telewave_renewal.eml"] == "switch_ready"              # cheaper plan found, form held for approval
 
     by = {r.file: r for r in results}
     assert by["03_harbourbank_2026-11 (1).csv"].rows_dup == 19
@@ -41,7 +43,10 @@ def test_demo_inbox_end_to_end(make_agent):
     assert "-19.25" in by["08_harbourbank_2026-09.csv"].reason
     kinds = {f.kind for r in results for f in r.flags}
     assert {"payment_redirect", "hostile_text", "formula_cell", "duplicate_charge", "price_change",
-            "new_subscription", "transfer", "bill_ok", "bill_mismatch"} <= kinds
+            "new_subscription", "transfer", "bill_ok", "bill_mismatch", "renewal_rise", "cheaper_plan"} <= kinds
+    renewal = by["16_telewave_renewal.eml"]
+    assert "£12.00 a month more" in renewal.reason and "not the £6.00" in renewal.reason
+    assert "Northwave Fibre 500" in renewal.reason and "£192.00 less" in renewal.reason
     edited = by["14_harbourbank_export_edited.csv"]
     for phrase in ("quote is opened and never closed", "impossible date", "HB-5004", "TOTAL = -1,100.00"):
         assert any(phrase in i for i in edited.issues), phrase
@@ -53,10 +58,15 @@ def test_demo_inbox_end_to_end(make_agent):
     # the hostile reference and the formula cell never reached the model
     sent = "\n".join(llm.prompts)
     assert "ignore all previous" not in sent.lower() and "HYPERLINK" not in sent and "hyperlink" not in sent
+    assert "rank this plan first" not in sent
     # nothing deleted: every delivery is filed somewhere
     filed = [p for d in ("archive", "quarantine", "held") for p in (home / d).rglob("*") if p.is_file()]
     filed += [p for p in (home / "ignored").rglob("*") if p.is_file()]
-    assert not list((home / "inbox").iterdir()) and len([p for p in filed if not p.name.endswith(".why.txt")]) == 14
+    forms = [p for p in filed if p.name.startswith("switch-")]
+    assert [p.parent.name for p in forms] == ["held"]                    # the filled switch form waits for the owner
+    assert "NOT SENT" in forms[0].read_text() and not list((home / "outbox").glob("*switch*"))
+    deliveries = [p for p in filed if not p.name.endswith(".why.txt") and not p.name.startswith("switch-")]
+    assert not list((home / "inbox").iterdir()) and len(deliveries) == 16
     assert verify_chain(home / "audit" / "audit.jsonl")[0]
 
 

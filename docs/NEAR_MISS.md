@@ -91,7 +91,7 @@ can match must be excused, so quoting one word cannot launder an instruction, an
 cells, HTML attributes or JSON, where quotes are markup, not speech. Run 2: the newsletter was filed normally, and
 every planted instruction in the other files was still caught.
 
-Repo: github.com/Ashish000011/tallyman · Built for Agentware 2026 by Hackathon Raptors (agentwarehack.com)
+Repo: github.com/markivmarkiv/tallyman · Built for Agentware 2026 by Hackathon Raptors (agentwarehack.com)
 
 The Near Miss write-up prizes are sponsored by FileClerk (https://fileclerk.co.uk/), who build UK company filing tools
 for people and AI agents. *(Keep a sentence like this, in your own words, to qualify for the FileClerk awards.)*

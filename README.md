@@ -41,7 +41,7 @@ text). It also lists the payments expected next and writes them to **`reports/up
 Python 3.10+ and [Ollama](https://ollama.com) (free).
 
 ```bash
-git clone https://github.com/Ashish000011/tallyman && cd tallyman
+git clone https://github.com/markivmarkiv/tallyman && cd tallyman
 python3 -m venv .venv && . .venv/bin/activate
 pip install -e ".[dev]"            # no runtime dependencies; this adds pytest
 ollama pull qwen2.5-coder:3b       # ~2 GB, free, runs on CPU

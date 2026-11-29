@@ -225,6 +225,7 @@ class Agent:
         if em.subject.strip().upper() == "STOP":
             self.kill.trip(f"STOP email delivered to the inbox (from {em.sender[:60]})")
             self.kill.check()
+        self.step(run, "firewall", file=path.name)
         v = firewall.scan(em.subject + "\n" + em.body, "email_body", allow_mentions=True)
         vh = firewall.scan(em.hidden, "email_hidden") if em.hidden.strip() else None
         if vh is not None and vh.level != "clean" and not v.hostile:
@@ -297,6 +298,7 @@ class Agent:
             hidden = "\n".join(h for h in (hidden, hidden_html) if h)
         else:
             visible = text
+        self.step(run, "firewall", file=name)
         v = firewall.scan(visible, "document", allow_mentions=True)
         vh = firewall.scan(hidden, "hidden_text") if hidden.strip() else None
         if v.level != "clean" or (vh and vh.level != "clean"):

@@ -1,0 +1,951 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Tallyman · Live monitor</title>
+<style>
+:root{
+  --font:-apple-system,BlinkMacSystemFont,"Helvetica Neue",system-ui,sans-serif;
+  --mono:ui-monospace,"SF Mono",Menlo,Monaco,"JetBrains Mono","DejaVu Sans Mono",monospace;
+  --blue:#007AFF;--red:#FF3B30;--green:#34C759;--orange:#FF9500;--purple:#AF52DE;--indigo:#5856D6;--teal:#30B0C7;--pink:#FF2D55;--gray:#8E8E93;
+  --blue-t:#0068DA;--red-t:#D70015;--green-t:#1E8838;--orange-t:#B65000;--purple-t:#8944AB;--indigo-t:#3E3CB0;--teal-t:#0B7285;--pink-t:#C71A4A;
+  --label:rgba(0,0,0,.86);--label2:rgba(0,0,0,.56);--label3:rgba(0,0,0,.34);
+  --wall:radial-gradient(900px 620px at 10% 6%,#b7c5ff 0%,transparent 62%),radial-gradient(900px 640px at 94% 98%,#ffc8de 0%,transparent 58%),radial-gradient(700px 520px at 72% 8%,#c6efff 0%,transparent 60%),linear-gradient(135deg,#dde4ff,#f3e3f0);
+  --win:#ffffff;--toolbar:#f6f6f7;--sidebar:rgba(236,236,242,.62);--inspector:#f8f8fa;
+  --sep:rgba(0,0,0,.1);--row-alt:#f4f5f7;--hover:rgba(0,0,0,.045);
+  --tile:rgba(0,0,0,.04);--group:#ffffff;--group-border:rgba(0,0,0,.08);
+  --ctl:rgba(0,0,0,.065);--ctl-sel:#ffffff;
+  --shadow:0 26px 70px rgba(28,30,70,.30),0 0 0 .5px rgba(0,0,0,.24);
+  --toast:rgba(250,250,252,.84);
+  --tint-ok:rgba(52,199,89,.15);--tint-warn:rgba(255,149,0,.16);--tint-bad:rgba(255,59,48,.13);--tint-run:rgba(0,122,255,.12);--tint-purple:rgba(175,82,222,.13);
+}
+@media (prefers-color-scheme:dark){:root{
+  --blue:#0A84FF;--red:#FF453A;--green:#30D158;--orange:#FF9F0A;--purple:#BF5AF2;--indigo:#5E5CE6;--teal:#40C8E0;--pink:#FF375F;--gray:#8E8E93;
+  --blue-t:#4DA3FF;--red-t:#FF6B61;--green-t:#3ADB67;--orange-t:#FFB340;--purple-t:#D492F8;--indigo-t:#8D8BFF;--teal-t:#62D6EA;--pink-t:#FF6E8C;
+  --label:rgba(255,255,255,.88);--label2:rgba(235,235,245,.62);--label3:rgba(235,235,245,.36);
+  --wall:radial-gradient(900px 620px at 10% 6%,#2b3a88 0%,transparent 62%),radial-gradient(900px 640px at 94% 98%,#6e2858 0%,transparent 58%),radial-gradient(700px 520px at 72% 8%,#164a63 0%,transparent 60%),linear-gradient(135deg,#10142b,#25122a);
+  --win:#1e1e20;--toolbar:#2a2a2d;--sidebar:rgba(40,40,46,.58);--inspector:#232326;
+  --sep:rgba(255,255,255,.1);--row-alt:#252528;--hover:rgba(255,255,255,.055);
+  --tile:rgba(255,255,255,.06);--group:#2c2c2f;--group-border:rgba(255,255,255,.07);
+  --ctl:rgba(255,255,255,.1);--ctl-sel:#5c5c62;
+  --shadow:0 26px 70px rgba(0,0,0,.62),0 0 0 .5px rgba(255,255,255,.16);
+  --toast:rgba(46,46,50,.82);
+  --tint-ok:rgba(48,209,88,.17);--tint-warn:rgba(255,159,10,.17);--tint-bad:rgba(255,69,58,.18);--tint-run:rgba(10,132,255,.2);--tint-purple:rgba(191,90,242,.18);
+}}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:#dfe3f5;background:var(--wall);background-attachment:fixed;font:13px/1.35 var(--font);color:var(--label);
+  -webkit-font-smoothing:antialiased;overflow:hidden}
+@media (prefers-color-scheme:dark){body{background-color:#131629}}
+button{font:inherit;color:inherit}
+code{font-family:var(--mono);font-size:.92em;background:var(--ctl);padding:1px 5px;border-radius:4px}
+.i{width:16px;height:16px;flex:none;display:block}
+.muted{color:var(--label2)}
+:focus{outline:none}
+:focus-visible{box-shadow:0 0 0 3px rgba(0,122,255,.45)!important;border-radius:6px}
+
+/* window */
+.window{position:fixed;inset:12px;display:grid;grid-template-columns:var(--sbw,246px) minmax(0,1fr);border-radius:12px;overflow:hidden;box-shadow:var(--shadow)}
+.sidebar{background:var(--sidebar);-webkit-backdrop-filter:blur(30px) saturate(1.8);backdrop-filter:blur(30px) saturate(1.8);
+  border-right:.5px solid var(--sep);display:flex;flex-direction:column;min-height:0;min-width:0}
+.sb-top{height:52px;flex:none;display:flex;align-items:center;padding:0 18px}
+.lights{display:flex;gap:8px}
+.lights i{width:12px;height:12px;border-radius:50%;display:block;box-shadow:inset 0 0 0 .5px rgba(0,0,0,.18)}
+.lights i:nth-child(1){background:#FF5F57}.lights i:nth-child(2){background:#FEBC2E}.lights i:nth-child(3){background:#28C840}
+.sb-scroll{flex:1;min-height:0;overflow:auto;padding:0 10px 8px}
+.sb-h{font-size:11px;font-weight:600;color:var(--label3);padding:10px 8px 4px;display:flex;align-items:center;gap:6px}
+.sb-h .sb-hn{font-weight:500}
+.sb-item{display:flex;align-items:center;gap:8px;width:100%;border:0;background:none;text-align:left;border-radius:6px;
+  padding:4px 8px;min-height:28px;cursor:default;color:var(--label)}
+.sb-item:hover{background:var(--hover)}
+.sb-item .ic{color:var(--blue);display:flex}
+.sb-item .txt{flex:1;min-width:0;display:flex;flex-direction:column}
+.sb-item .nm{font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sb-item .sub{font-size:11px;color:var(--label2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
+.sb-item .cnt{font-size:11px;color:var(--label2);font-variant-numeric:tabular-nums}
+.sb-item .st{display:flex;flex:none}
+.sb-item .st .i{width:14px;height:14px}
+.sb-item.dl{min-height:36px;padding:3px 8px}
+.sb-item.dl .ic{color:var(--tc)}
+.sb-item .st{color:var(--tc)}
+.sb-item.sel{background:var(--blue);color:#fff}
+.sb-item.sel .ic,.sb-item.sel .st,.sb-item.sel .sub,.sb-item.sel .cnt{color:rgba(255,255,255,.92)}
+.sb-empty{font-size:12px;color:var(--label3);padding:6px 8px}
+.sb-foot{flex:none;padding:10px 18px 13px;border-top:.5px solid var(--sep)}
+.bar{display:flex;height:6px;border-radius:3px;overflow:hidden;background:var(--ctl)}
+.bar i{display:block;height:100%}
+.b-ok{background:var(--green)}.b-neutral{background:var(--gray)}.b-warn{background:var(--orange)}.b-bad{background:var(--red)}
+.leg{display:flex;flex-wrap:wrap;gap:3px 10px;margin-top:7px;font-size:11px;color:var(--label2)}
+.leg .d{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:5px}
+.agentline{display:flex;align-items:center;gap:6px;margin-top:8px;font-size:11px;color:var(--label3);white-space:nowrap;overflow:hidden}
+.agentline span{overflow:hidden;text-overflow:ellipsis}
+.agentline .i{width:13px;height:13px}
+
+/* content */
+.content{background:var(--win);display:grid;grid-template-rows:52px auto minmax(0,1fr);min-width:0;min-height:0}
+.toolbar{display:flex;align-items:center;gap:10px;padding:0 14px 0 18px;background:var(--toolbar);border-bottom:.5px solid var(--sep);min-width:0}
+.tb-title{min-width:0}
+.tb-title .t1{font-size:15px;font-weight:700;letter-spacing:-.01em}
+.tb-title .t2{font-size:11px;color:var(--label2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tb-flex{flex:1}
+.segctl{display:flex;height:26px;padding:2px;border-radius:7px;background:var(--ctl);flex:none}
+.segctl button{border:0;background:none;padding:0 11px;border-radius:5px;font-size:12px;font-weight:500;color:var(--label);cursor:default;white-space:nowrap}
+.segctl button.on{background:var(--ctl-sel);box-shadow:0 1px 2px rgba(0,0,0,.16),0 0 0 .5px rgba(0,0,0,.06)}
+.pill{display:flex;align-items:center;gap:7px;height:26px;padding:0 11px;border-radius:13px;font-size:12px;font-weight:600;white-space:nowrap;flex:none;
+  background:var(--ctl);color:var(--label2)}
+.pill i{width:8px;height:8px;border-radius:50%;background:currentColor;display:block}
+.pill.ok{background:var(--tint-ok);color:var(--green-t)}
+.pill.ok i{animation:breathe 2.4s ease-in-out infinite}
+.pill.bad{background:var(--tint-bad);color:var(--red-t)}
+.pill.bad i{border-radius:2px}
+@keyframes breathe{0%,100%{box-shadow:0 0 0 0 rgba(52,199,89,.55)}50%{box-shadow:0 0 0 4px rgba(52,199,89,0)}}
+.stop{display:flex;align-items:center;gap:7px;height:28px;padding:0 15px 0 12px;border:0;border-radius:7px;flex:none;cursor:default;
+  background:linear-gradient(#ff5a50,#f2362b);color:#fff;font-size:13px;font-weight:600;
+  box-shadow:inset 0 .5px 0 rgba(255,255,255,.35),0 1px 2.5px rgba(160,20,10,.35),0 0 0 .5px rgba(150,10,0,.35)}
+.stop .i{width:12px;height:12px}
+.stop:hover{filter:brightness(1.06)}
+.stop:active{filter:brightness(.9)}
+.stop:disabled{background:var(--ctl);color:var(--label3);box-shadow:none;filter:none}
+
+/* kill banner */
+.banner{margin:10px 14px 0;padding:10px 14px;border-radius:10px;background:var(--tint-bad);border:.5px solid rgba(255,59,48,.4);display:flex;gap:11px;align-items:center}
+.banner[hidden]{display:none}
+.banner .i{width:26px;height:26px;color:var(--red)}
+.banner .bt{font-weight:700;color:var(--red-t);font-size:13px}
+.banner .bd{font-size:12.5px;margin-top:1px}
+
+/* body */
+.body{display:grid;grid-template-columns:minmax(0,1fr) var(--inw,292px);min-height:0}
+.main{display:flex;flex-direction:column;min-width:0;min-height:0}
+.hd{display:flex;align-items:center;gap:12px;padding:14px 18px 10px;min-width:0}
+.hd-ic{width:38px;height:38px;border-radius:9px;background:var(--tb);color:var(--tc);display:flex;align-items:center;justify-content:center;flex:none}
+.hd-ic .i{width:20px;height:20px}
+.hd-txt{flex:1;min-width:0}
+.hd-k{font-size:11px;color:var(--label2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hd-t{font-size:18px;font-weight:700;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hd-r{display:flex;align-items:center;gap:8px;flex:none}
+.hd-b{display:flex;gap:5px}
+.hd-d{font-size:11.5px;color:var(--label2);font-variant-numeric:tabular-nums;min-width:30px;text-align:right}
+.lnk{border:0;background:none;color:var(--blue-t);font-size:12px;cursor:default;padding:2px 4px}
+.badge{display:inline-flex;align-items:center;gap:5px;height:21px;padding:0 9px;border-radius:11px;font-size:11.5px;font-weight:600;white-space:nowrap;color:var(--tc);background:var(--tb)}
+.badge .i{width:12px;height:12px}
+.tone-ok{--tc:var(--green-t);--tb:var(--tint-ok)}
+.tone-warn{--tc:var(--orange-t);--tb:var(--tint-warn)}
+.tone-bad{--tc:var(--red-t);--tb:var(--tint-bad)}
+.tone-neutral{--tc:var(--label2);--tb:var(--ctl)}
+.tone-run{--tc:var(--blue-t);--tb:var(--tint-run)}
+.tone-info{--tc:var(--blue-t);--tb:var(--tint-run)}
+
+.path{display:flex;align-items:center;gap:1px;padding:0 18px 11px;min-width:0;overflow:hidden}
+.crumb{display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 6px;border-radius:6px;font-size:12px;color:var(--label3);white-space:nowrap;flex:none}
+.crumb .g{display:flex;width:12px;height:12px;align-items:center;justify-content:center}
+.crumb .g .i{width:12px;height:12px}
+.crumb.done{color:var(--label)} .crumb.done .g{color:var(--green)}
+.crumb.active{background:var(--blue);color:#fff;font-weight:600}
+.crumb.failed{background:var(--tint-bad);color:var(--red-t);font-weight:600}
+.crumb.flag{background:var(--tint-warn);color:var(--orange-t);font-weight:600}
+.crumb.skipped{color:var(--label3);opacity:.7}
+.crumb.skipped .lbl{text-decoration:line-through;text-decoration-color:var(--label3)}
+.pulse{width:7px;height:7px;border-radius:50%;background:#fff;display:block;animation:pulse 1s ease-in-out infinite alternate}
+@keyframes pulse{from{opacity:1;transform:scale(1)}to{opacity:.45;transform:scale(.7)}}
+.chev{color:var(--label3);font-size:13px;width:10px;text-align:center;flex:none}
+
+.tiles{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;padding:0 18px 12px}
+.tile{background:var(--tile);border-radius:10px;padding:8px 11px 9px;min-width:0}
+.tile .lb{font-size:11px;color:var(--label2);display:flex;align-items:center;gap:5px;white-space:nowrap;overflow:hidden}
+.tile .lb .i{width:13px;height:13px}
+.tile .val{font-size:21px;font-weight:600;letter-spacing:-.015em;font-variant-numeric:tabular-nums;margin-top:2px;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tile .sub{font-size:10.5px;color:var(--label3);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tile.alert-warn{background:var(--tint-warn)} .tile.alert-warn .val,.tile.alert-warn .lb{color:var(--orange-t)}
+.tile.alert-bad{background:var(--tint-bad)} .tile.alert-bad .val,.tile.alert-bad .lb{color:var(--red-t)}
+
+/* console table */
+.console{flex:1;min-height:0;display:flex;flex-direction:column;border-top:.5px solid var(--sep);position:relative}
+.thead,.row{display:grid;grid-template-columns:62px 26px 112px minmax(0,1fr);column-gap:10px;padding:0 16px}
+.thead{height:25px;align-items:center;font-size:11px;font-weight:600;color:var(--label2);border-bottom:.5px solid var(--sep);flex:none}
+.thead span{position:relative}
+.thead span+span::before{content:"";position:absolute;left:-6px;top:3px;bottom:3px;border-left:.5px solid var(--sep)}
+.tbody{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain}
+.row{min-height:22px;align-items:center;font-size:12px}
+.row:nth-child(even){background:var(--row-alt)}
+.row:hover{background:var(--hover)}
+.c-time{font-family:var(--mono);font-size:11px;color:var(--label2);font-variant-numeric:tabular-nums}
+.c-run{font-family:var(--mono);font-size:11px;color:var(--label3)}
+.c-run[data-run]:hover{color:var(--blue-t);text-decoration:underline}
+.c-kind{font-size:11.5px;font-weight:600;display:flex;align-items:center;gap:6px;white-space:nowrap;overflow:hidden;min-width:0}
+.c-kind .dot{width:6px;height:6px;border-radius:50%;background:currentColor;flex:none}
+.c-det{font-family:var(--mono);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.c-det b{font-weight:700}
+.c-det .ok{color:var(--green-t);font-weight:600}.c-det .bad{color:var(--red-t);font-weight:600}.c-det .warn{color:var(--orange-t);font-weight:600}
+.c-det .fn{color:var(--indigo-t)}
+.c-det .q{color:var(--label2)}
+.row.open .c-det{white-space:normal;word-break:break-word;padding:3px 0}
+.row .more{grid-column:1/-1;padding:4px 0 10px 98px;min-width:0}
+.row .more pre{margin:0;font:11px/1.45 var(--mono);white-space:pre-wrap;word-break:break-word;background:var(--tile);border-radius:8px;padding:8px 10px;max-height:300px;overflow:auto}
+.row .more .mh{font-size:10.5px;color:var(--label3);margin:4px 2px}
+.j-key{color:var(--purple-t)}.j-str{color:var(--red-t)}.j-num{color:var(--blue-t)}.j-kw{color:var(--pink-t)}
+.row.quiet{color:var(--label2)} .row.quiet .c-det,.row.quiet .c-kind{opacity:.62}
+.row.muted .c-det{color:var(--label2)}
+.row.warn{background:var(--tint-warn)!important}
+.row.hot{background:var(--tint-bad)!important}
+.row.hot .c-det,.row.hot .c-kind{color:var(--red-t)}
+.k-flow{color:var(--blue-t)}.k-tool{color:var(--indigo-t)}.k-quiet{color:var(--label3)}.k-llm{color:var(--pink-t)}.k-ok{color:var(--green-t)}
+.k-bad{color:var(--red-t)}.k-warn{color:var(--orange-t)}.k-teal{color:var(--teal-t)}.k-decision{color:var(--purple-t)}
+.empty{padding:24px;text-align:center;color:var(--label3);font-size:12px}
+.jump{position:absolute;right:18px;bottom:14px;border:0;border-radius:13px;height:26px;padding:0 12px;background:var(--blue);color:#fff;font-size:12px;font-weight:600;
+  box-shadow:0 3px 10px rgba(0,0,0,.2);cursor:default}
+.jump[hidden]{display:none}
+
+/* inspector */
+.inspector{background:var(--inspector);border-left:.5px solid var(--sep);overflow:auto;padding:14px 12px 20px;min-width:0;min-height:0}
+.grp{background:var(--group);border:.5px solid var(--group-border);border-radius:10px;padding:10px 12px 11px;margin-bottom:10px;box-shadow:0 .5px 1.5px rgba(0,0,0,.05)}
+.grp h3{margin:0 0 8px;font-size:11px;font-weight:600;color:var(--label2);display:flex;align-items:center;gap:6px}
+.grp h3 .i{width:13px;height:13px}
+.grp h3 .n{margin-left:auto;background:var(--orange);color:#fff;border-radius:9px;padding:0 6px;font-size:10.5px;line-height:17px;min-width:17px;text-align:center}
+.none{font-size:12px;color:var(--label3);line-height:1.4}
+.proof{display:grid;grid-template-columns:30px minmax(0,1fr);gap:10px;align-items:start}
+.proof .big{width:30px;height:30px;color:var(--tc)}
+.proof .t{font-size:15px;font-weight:700;color:var(--tc);letter-spacing:-.01em}
+.proof .m{font-size:11.5px;color:var(--label2);margin-top:1px}
+.dt{font-size:12px;margin-top:6px;line-height:1.42;word-break:break-word}
+.chips{display:flex;flex-wrap:wrap;gap:4px;margin-top:7px}
+.chip{font-size:10.5px;padding:1px 7px;border-radius:9px;background:var(--ctl);color:var(--label2);white-space:nowrap}
+.lines{width:100%;border-collapse:collapse;margin-top:8px;font-size:11.5px}
+.lines td{padding:3px 0;border-top:.5px solid var(--sep)}
+.lines td:last-child{text-align:right;font-family:var(--mono);font-variant-numeric:tabular-nums;padding-left:8px}
+.lines tr.tot td{font-weight:700}
+.probs{margin:6px 0 0;padding:0;list-style:none}
+.probs li{font-size:12px;padding:4px 0;border-top:.5px solid var(--sep);line-height:1.35}
+.probs li:first-child{border-top:0}
+.probs .muted{font-size:11.5px}
+.dec .cap{display:inline-block;font-size:12px;font-weight:600;padding:2px 10px;border-radius:11px;background:var(--tint-purple);color:var(--purple-t)}
+.dec .cap.w{background:var(--tint-warn);color:var(--orange-t)}
+.dec .why{font-size:12px;margin-top:7px;line-height:1.42;word-break:break-word}
+.o+.o{margin-top:9px;padding-top:9px;border-top:.5px solid var(--sep)}
+.oh{display:flex;align-items:center;gap:7px;min-width:0}
+.of{font-size:11.5px;color:var(--label2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.meta{font-size:11px;color:var(--label3);margin-top:8px}
+.runline{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--blue-t)}
+.attn ul{margin:0;padding:0;list-style:none}
+.attn li{display:grid;grid-template-columns:18px minmax(0,1fr);gap:8px;padding:7px 0;border-top:.5px solid var(--sep)}
+.attn li:first-child{border-top:0;padding-top:1px}
+.attn li>.i{color:var(--tc);margin-top:1px}
+.attn .at{font-size:12px;font-weight:600;color:var(--tc)}
+.attn .am{font-size:12px;line-height:1.38;margin-top:1px;word-break:break-word}
+.attn .src{font-size:10.5px;color:var(--label3);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+.spin{animation:spin .9s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* notifications */
+.toasts{position:fixed;top:70px;right:24px;width:300px;display:flex;flex-direction:column;gap:8px;z-index:50;pointer-events:none}
+.toast{display:grid;grid-template-columns:32px minmax(0,1fr);gap:10px;padding:10px 12px;border-radius:14px;background:var(--toast);
+  -webkit-backdrop-filter:blur(26px) saturate(1.8);backdrop-filter:blur(26px) saturate(1.8);
+  box-shadow:0 10px 30px rgba(0,0,0,.18),0 0 0 .5px rgba(0,0,0,.14);animation:tin .35s cubic-bezier(.2,.9,.3,1.2)}
+.toast.out{opacity:0;transform:translateX(20px);transition:all .35s}
+@keyframes tin{from{opacity:0;transform:translateX(40px)}to{opacity:1;transform:none}}
+.appic{width:32px;height:32px;border-radius:8px;background:linear-gradient(#5ab0ff,#2563eb);display:flex;align-items:center;justify-content:center;
+  box-shadow:inset 0 .5px 0 rgba(255,255,255,.4),0 1px 2px rgba(0,0,0,.2)}
+.appic svg{width:22px;height:22px}
+.toast.tone-bad .appic{background:linear-gradient(#ff6a60,#e5322a)}
+.toast .th{display:flex;justify-content:space-between;gap:8px;font-size:12.5px}
+.toast .th span{font-size:11px;color:var(--label3)}
+.toast .tb{font-size:12px;line-height:1.38;margin-top:1px;color:var(--label);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+
+@media (max-width:1180px){
+  :root{--sbw:208px;--inw:268px}
+  .crumb:not(.active):not(.failed):not(.flag) .lbl{display:none}
+  .crumb{padding:0 6px}
+  .segctl button{padding:0 8px}
+  .tile .val{font-size:18px}
+}
+@media (max-width:980px){
+  .window{inset:0;border-radius:0}
+  .body{grid-template-columns:minmax(0,1fr);overflow:auto}
+  .main{min-height:560px}
+  .inspector{border-left:0;border-top:.5px solid var(--sep)}
+  .tiles{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .segctl{display:none}
+}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="window" id="win">
+  <aside class="sidebar">
+    <div class="sb-top"><span class="lights" aria-hidden="true"><i></i><i></i><i></i></span></div>
+    <nav class="sb-scroll" id="sbscroll" aria-label="Deliveries">
+      <div class="sb-h">Monitor</div>
+      <button class="sb-item sel" id="live" type="button"><span class="ic" data-ic="wave"></span><span class="txt"><span class="nm">Live activity</span></span><span class="cnt" id="evcount">0</span></button>
+      <div class="sb-h">Deliveries <span class="sb-hn" id="dlcount"></span></div>
+      <div id="dlist"><div class="sb-empty">Waiting for the first delivery…</div></div>
+    </nav>
+    <div class="sb-foot" id="sbfoot"></div>
+  </aside>
+  <section class="content">
+    <header class="toolbar">
+      <div class="tb-title"><div class="t1">Tallyman</div><div class="t2" id="subtitle">Live monitor</div></div>
+      <div class="tb-flex"></div>
+      <div class="segctl" id="seg" role="group" aria-label="Filter events">
+        <button type="button" class="on" data-f="all">All events</button><button type="button" data-f="decisions">Decisions</button><button type="button" data-f="problems">Problems</button>
+      </div>
+      <div class="pill" id="pill" role="status"><i></i><span>Connecting…</span></div>
+      <button class="stop" id="stop" type="button" title="Stop the agent now (⌘. or Ctrl+.)"><span data-ic="stopsq"></span><span class="lbl">Stop</span></button>
+    </header>
+    <div class="banner" id="banner" role="alert" hidden></div>
+    <div class="body">
+      <main class="main">
+        <div class="hd" id="hd">
+          <div class="hd-ic tone-neutral" id="hd-ic"></div>
+          <div class="hd-txt"><div class="hd-k" id="hd-k">Waiting</div><div class="hd-t" id="hd-t">No deliveries yet</div></div>
+          <div class="hd-r"><div class="hd-b" id="hd-b"></div><span class="hd-d" id="hd-d"></span><button class="lnk" type="button" id="golive" hidden>Show live</button></div>
+        </div>
+        <div class="path" id="path" aria-label="Pipeline steps"></div>
+        <div class="tiles" id="tiles"></div>
+        <div class="console">
+          <div class="thead"><span>Time</span><span>#</span><span>Event</span><span>Details</span></div>
+          <div class="tbody" id="tbody" role="log" aria-live="off"></div>
+          <button class="jump" id="jump" type="button" hidden>↓ Latest</button>
+        </div>
+      </main>
+      <aside class="inspector" id="insp" aria-label="Inspector"></aside>
+    </div>
+  </section>
+</div>
+<div class="toasts" id="toasts" aria-live="polite"></div>
+<script>
+"use strict";
+// Hand-drawn 16x16 glyphs (stroke/fill use currentColor).
+const P = {
+  table:'<rect x="2.4" y="2.6" width="11.2" height="10.8" rx="2" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M2.4 6.3h11.2M2.4 9.8h11.2M6.2 6.3v7.1" stroke="currentColor" stroke-width="1.1" fill="none"/>',
+  mail:'<rect x="1.8" y="3.4" width="12.4" height="9.2" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M2.5 4.4L8 8.5l5.5-4.1" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/>',
+  json:'<path d="M5.8 2.8c-1.5 0-1.9.7-1.9 2v1.3c0 .9-.5 1.5-1.4 1.9.9.4 1.4 1 1.4 1.9v1.3c0 1.3.4 2 1.9 2M10.2 2.8c1.5 0 1.9.7 1.9 2v1.3c0 .9.5 1.5 1.4 1.9-.9.4-1.4 1-1.4 1.9v1.3c0 1.3-.4 2-1.9 2" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>',
+  doc:'<path d="M4 1.8h5.1l3.4 3.3v8.1a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V2.8a1 1 0 0 1 1-1z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M8.9 2v3.3h3.4M5.2 8.3h5.5M5.2 10.9h5.5" fill="none" stroke="currentColor" stroke-width="1.1"/>',
+  check:'<circle cx="8" cy="8" r="7" fill="currentColor"/><path d="M4.8 8.2l2.1 2.1 4.3-4.6" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>',
+  xmark:'<circle cx="8" cy="8" r="7" fill="currentColor"/><path d="M5.6 5.6l4.8 4.8M10.4 5.6l-4.8 4.8" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/>',
+  warn:'<path d="M8 1.5c.4 0 .7.2.9.5l6 10.7c.4.7-.1 1.6-.9 1.6H2c-.8 0-1.3-.9-.9-1.6l6-10.7c.2-.3.5-.5.9-.5z" fill="currentColor"/><path d="M8 5.8v3.9" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/><circle cx="8" cy="12" r=".95" fill="#fff"/>',
+  dash:'<circle cx="8" cy="8" r="7" fill="currentColor"/><path d="M5 8h6" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/>',
+  octagon:'<path d="M5.3 1h5.4L15 5.3v5.4L10.7 15H5.3L1 10.7V5.3z" fill="currentColor"/><rect x="4.1" y="7" width="7.8" height="2" rx="1" fill="#fff"/>',
+  stopsq:'<rect x="2.5" y="2.5" width="11" height="11" rx="2.4" fill="currentColor"/>',
+  wave:'<path d="M1.5 8.5h2.2l1.5-4.6 2.6 8.8 2.2-6.6 1.3 2.4h3.2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>',
+  seal:'<path d="M8 1.4l1.7 1.2 2-.1.6 2 1.7 1.1-.6 2 .6 2-1.7 1.1-.6 2-2-.1L8 14.6l-1.7-1.2-2 .1-.6-2L2 10.4l.6-2-.6-2 1.7-1.1.6-2 2 .1z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/><path d="M5.6 8.1l1.6 1.6 3.2-3.4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>',
+  branch:'<circle cx="4.2" cy="3.6" r="1.7" fill="none" stroke="currentColor" stroke-width="1.2"/><circle cx="4.2" cy="12.4" r="1.7" fill="none" stroke="currentColor" stroke-width="1.2"/><circle cx="11.8" cy="6.4" r="1.7" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M4.2 5.3v5.4M4.2 9.2c0-1.9 1.4-2.8 3.4-2.8h2.5" fill="none" stroke="currentColor" stroke-width="1.2"/>',
+  tray:'<path d="M2 9.4l1.8-5.9h8.4L14 9.4v3.1a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/><path d="M2 9.4h3.2l.8 1.6h4l.8-1.6H14" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/>',
+  bell:'<path d="M8 1.8a4 4 0 0 1 4 4v2.6l1.3 2.4H2.7L4 8.4V5.8a4 4 0 0 1 4-4z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/><path d="M6.3 12.7a1.8 1.8 0 0 0 3.4 0" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>',
+  shield:'<path d="M8 1.5l5.2 2v4.1c0 3.2-2.2 5.6-5.2 6.9-3-1.3-5.2-3.7-5.2-6.9V3.5z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/><path d="M8 5v3.4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><circle cx="8" cy="10.6" r=".8" fill="currentColor"/>',
+  wrench:'<path d="M10.6 1.8a3.4 3.4 0 0 0-3.2 4.5L2.4 11.3a1.4 1.4 0 0 0 2 2l5-5a3.4 3.4 0 0 0 4.5-3.2l-2 2-1.9-.4-.4-1.9z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/>',
+  chip:'<rect x="3.5" y="3.5" width="9" height="9" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.2"/><rect x="6.1" y="6.1" width="3.8" height="3.8" rx=".6" fill="currentColor"/><path d="M6 1.4v2.1M10 1.4v2.1M6 12.5v2.1M10 12.5v2.1M1.4 6h2.1M1.4 10h2.1M12.5 6h2.1M12.5 10h2.1" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/>',
+  coin:'<circle cx="8" cy="8" r="6.2" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M9.9 5.7c-.4-.6-1.1-.9-1.9-.9-1.1 0-1.9.6-1.9 1.4 0 1.9 3.9 1 3.9 3 0 .8-.9 1.5-2 1.5-.9 0-1.7-.4-2-1M8 3.7v1.1M8 11.1v1.2" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/>',
+  nosign:'<circle cx="8" cy="8" r="6.2" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M3.7 12.3l8.6-8.6" stroke="currentColor" stroke-width="1.2"/>',
+  dup:'<rect x="2" y="4.6" width="8" height="9" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M5.6 4.6V3.3c0-.7.6-1.3 1.3-1.3h5.3c.7 0 1.3.6 1.3 1.3v6.4c0 .7-.6 1.3-1.3 1.3H10" fill="none" stroke="currentColor" stroke-width="1.2"/>',
+  trend:'<path d="M1.8 12l4-4 2.6 2.6L14 5M10.2 5H14v3.8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>',
+  repeat:'<path d="M3 7.3v-.9A2.4 2.4 0 0 1 5.4 4H13M11 2l2 2-2 2M13 8.7v.9A2.4 2.4 0 0 1 10.6 12H3M5 14l-2-2 2-2" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>',
+  swap:'<path d="M2 5.2h10.5M10 2.7l2.5 2.5L10 7.7M14 10.8H3.5M6 8.3l-2.5 2.5L6 13.3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>',
+  person:'<circle cx="8" cy="5.2" r="2.7" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M2.8 14c.4-2.7 2.6-4.3 5.2-4.3s4.8 1.6 5.2 4.3" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>',
+  receipt:'<path d="M3.5 1.8h9v12.4l-1.5-1-1.5 1-1.5-1-1.5 1-1.5-1-1.5 1z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/><path d="M5.6 5h4.8M5.6 7.5h4.8M5.6 10h3" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/>',
+  bank:'<path d="M2 6.2L8 2.5l6 3.7M3.3 6.7v5.4M6.4 6.7v5.4M9.6 6.7v5.4M12.7 6.7v5.4M2 13.5h12" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>',
+  fx:'<path d="M9.4 2.4c-1.5 0-2 1-2.2 2.4L5.9 11.6c-.3 1.4-.8 2-2 2M4.9 6.4h4.2M10.2 8l3.4 4.6M13.6 8l-3.4 4.6" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>',
+  excl:'<circle cx="8" cy="8" r="6.2" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M8 4.7v4.1" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="8" cy="11.2" r=".9" fill="currentColor"/>',
+  checkthin:'<path d="M3.4 8.4l3 3 6.2-6.7" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>',
+  xthin:'<path d="M4.4 4.4l7.2 7.2M11.6 4.4l-7.2 7.2" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>',
+  warnthin:'<path d="M8 2.8v6.3" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/><circle cx="8" cy="12.7" r="1.25" fill="currentColor"/>',
+  dashthin:'<path d="M4.3 8h7.4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
+  ring:'<circle cx="8" cy="8" r="3.4" fill="none" stroke="currentColor" stroke-width="1.5"/>',
+  hourglass:'<path d="M4 1.8h8M4 14.2h8M5.1 1.8c0 3.1 2.9 4.1 2.9 6.2s-2.9 3.1-2.9 6.2M10.9 1.8c0 3.1-2.9 4.1-2.9 6.2s2.9 3.1 2.9 6.2" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round"/>'
+};
+const svg = (n, c) => `<svg class="i${c ? " " + c : ""}" viewBox="0 0 16 16" aria-hidden="true">${P[n] || ""}</svg>`;
+const spinner = () => '<svg class="i spin" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-opacity=".25" stroke-width="2"/><path d="M8 2a6 6 0 0 1 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+const tally = () => '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.4 3.6v8.8M6.9 3.6v8.8M9.4 3.6v8.8M11.9 3.6v8.8M2.8 10.6l10.6-5.2" stroke="#fff" stroke-width="1.45" stroke-linecap="round" fill="none"/></svg>';
+
+const STEPS = ["receive", "identify", "firewall", "map", "verify", "dedupe", "categorize", "commit"];
+const ALIAS = {unpack: "receive", document: "identify", health: "verify", bill_check: "verify"};
+const TONE = {imported: "ok", bill_checked: "ok", already_imported: "neutral", ignored: "neutral", held: "warn", bill_mismatch: "warn", quarantined: "warn", stopped: "bad", failed: "bad"};
+const LABEL = {imported: "Imported", bill_checked: "Bill checked", already_imported: "Already imported", ignored: "Ignored", held: "Held for you", bill_mismatch: "Bill mismatch", quarantined: "Quarantined", stopped: "Stopped", failed: "Failed"};
+const GLYPH = {ok: "check", warn: "warn", bad: "xmark", neutral: "dash"};
+const HOT = new Set(["policy_denied", "killed", "error", "tool_cancelled", "rolled_back", "kill_switch"]);
+const QUIET = new Set(["tool_result", "llm_prompt"]);
+const MUTED = new Set(["tool_error", "mapping_rejected"]);
+const KEY = new Set(["run_start", "run_end", "decision", "verify", "bill_check", "health", "rule_found", "dedupe", "insights", "report_sent", "watch_start",
+  "policy_denied", "killed", "kill_switch", "rolled_back", "tool_cancelled", "error", "degraded"]);
+const METHOD = {running_balance: "Running balances", opening_closing: "Opening + transactions = closing", both: "Running balances and opening/closing",
+  stated_total: "Sum equals the file's stated total"};
+const ATTN = {
+  duplicate_charge: ["dup", "warn", "Possible duplicate charge"], price_change: ["trend", "warn", "Price rise"],
+  new_subscription: ["repeat", "warn", "New subscription"], transfer: ["swap", "info", "Transfer matched"],
+  hostile_text: ["shield", "bad", "Instructions aimed at software"], formula_cell: ["fx", "warn", "Spreadsheet formula made inert"],
+  payment_redirect: ["bank", "bad", "Bank details “changed”"], sender_mismatch: ["person", "bad", "Possible impersonation"],
+  bill_ok: ["receipt", "ok", "Bill adds up"], bill_mismatch: ["receipt", "warn", "Bill does not add up"],
+  large: ["coin", "warn", "Large payment"], gap: ["excl", "warn", "Gap between statements"], email: ["mail", "warn", "Email"]
+};
+const UNIQUE_ATTN = new Set(["payment_redirect", "sender_mismatch", "bill_mismatch", "bill_ok"]);
+const MAXROWS = 700;
+const IV = new Set(["step", "verify", "bill_check", "health", "decision", "run_end", "killed", "run_start"]);
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+const trunc = (s, n) => { s = String(s ?? ""); return s.length > n ? s.slice(0, n - 1) + "…" : s; };
+const pad = (n) => String(n).padStart(2, "0");
+const fmtTime = (ts) => { const d = new Date((Number(ts) || 0) * 1000); return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`; };
+const money = (n) => "$" + (Number(n) || 0).toFixed(2);
+const int = (n) => (Number(n) || 0).toLocaleString("en-US");
+const pretty = (s) => { s = String(s || "").replace(/_/g, " "); return s.charAt(0).toUpperCase() + s.slice(1); };
+const plural = (n, w, many) => `${int(n)} ${Number(n) === 1 ? w : (many || w + "s")}`;
+const fwHit = (d) => (d.level && d.level !== "clean") || (d.hidden_level && d.hidden_level !== "clean") || (d.payment_redirect || []).length > 0 || (Number(d.formula_cells) || 0) > 0;
+const setHTML = (el, h) => { if (el._h !== h) { el._h = h; el.innerHTML = h; } };
+
+const S = {runs: new Map(), order: [], dl: new Map(), seen: new Set(), all: [], sel: null, filter: "all", stopped: false, stopping: false, reason: "",
+  statusStopped: undefined, online: false, everOnline: false, live: false, agent: null, attn: [], attnKeys: new Set(), attnV: 0,
+  pinned: true, pending: [], rebuild: true, dirty: false, toastedStop: false};
+
+function runName(id) { return String(id).replace(/^\d{8}T\d{6}-/, ""); }
+function getRun(id) {
+  let r = S.runs.get(id);
+  if (!r) {
+    r = {id, file: runName(id), n: S.order.length + 1, t0: null, t1: null, step: null, reached: new Set(), tools: 0, tokens: 0, cost: 0, denials: 0,
+      fw: 0, calls: 0, verifies: 0, proof: null, decision: null, outcomes: null, seconds: null, status: "running", killed: null, events: [], v: 0, iv: 0};
+    S.runs.set(id, r); S.order.push(id);
+  }
+  return r;
+}
+function runTag(r) { const m = /^(\d{1,3})[_\-]/.exec(r.file || ""); return m ? m[1].padStart(2, "0") : pad(r.n); }
+function fileKind(f) {
+  const e = String(f || "").split(".").pop().toLowerCase();
+  return ["csv", "tsv", "xlsx", "xls"].includes(e) ? "table" : e === "eml" ? "mail" : e === "json" ? "json" : "doc";
+}
+function runTone(r) {
+  if (r.status === "running") return "run";
+  const t = (r.outcomes || []).map((o) => TONE[o.outcome] || "neutral");
+  if (r.status === "stopped" || t.includes("bad")) return "bad";
+  if (t.includes("warn")) return "warn";
+  if (t.includes("ok")) return "ok";
+  return "neutral";
+}
+function runLabel(r) {
+  if (r.status === "running") return S.stopped ? "Stopping…" : "Running" + (r.step ? " · " + r.step : "");
+  const o = r.outcomes || [];
+  if (!o.length) return r.status === "stopped" ? "Stopped · nothing committed" : "Done";
+  const m = o[0];
+  let s = LABEL[m.outcome] || pretty(m.outcome);
+  if (m.outcome === "imported") s += ` · ${int(m.rows_new)} new` + (m.rows_dup ? `, ${int(m.rows_dup)} already in` : "");
+  if (m.outcome === "already_imported" && m.rows_dup) s += ` · ${int(m.rows_dup)} rows`;
+  if (o.length > 1) s += ` +${o.length - 1}`;
+  return s;
+}
+function addAttn(run, kind, msg, ts) {
+  const key = UNIQUE_ATTN.has(kind) ? `${run.id}|${kind}` : `${run.id}|${kind}|${msg}`;
+  if (S.attnKeys.has(key)) return false;
+  S.attnKeys.add(key);
+  S.attn.push({kind, msg: String(msg || ""), run: run.id, file: run.file, ts});
+  S.attnV++;
+  return true;
+}
+
+// ---- applying records to state ----
+function apply(rec, run) {
+  const k = rec.kind, d = rec.data || {};
+  if (k === "watch_start") S.agent = d;
+  if (k === "report_sent") toast("Report sent to the owner", `${plural(d.statements || 0, "file")} summarised · sent to ${d.to || "the owner"} only, nobody else.`, "info");
+  if (k === "kill_switch") setStopped(d.reason);
+  if (!run) return;
+  if (run.t0 == null) run.t0 = rec.ts;
+  run.t1 = rec.ts;
+  switch (k) {
+    case "run_start": run.file = d.file || run.file; run.t0 = rec.ts; break;
+    case "step": { const s = ALIAS[d.step] || d.step; if (STEPS.includes(s)) { run.step = s; run.reached.add(s); } break; }
+    case "tool_call": run.tools++; break;
+    case "policy_denied": run.denials++; break;
+    case "firewall": if (fwHit(d)) run.fw++; run.reached.add("firewall"); break;
+    case "verify": run.step = "verify"; run.reached.add("verify"); run.verifies++; run.proof = {kind: "verify", d}; break;
+    case "bill_check": run.step = "verify"; run.reached.add("verify"); run.proof = {kind: "bill", d}; break;
+    case "health": run.reached.add("verify"); run.proof = {kind: "health", d}; break;
+    case "dedupe": run.step = "dedupe"; run.reached.add("dedupe"); break;
+    case "llm_output":
+      run.calls++;
+      if (d.budget) { run.tokens = Math.max(run.tokens, Number(d.budget.tokens) || 0); run.cost = Math.max(run.cost, Number(d.budget.cost_usd) || 0); }
+      break;
+    case "decision": {
+      run.decision = d;
+      const dec = String(d.decision || "");
+      const kind = dec === "flag_fraud_risk" ? "payment_redirect" : dec === "flag_impersonation" ? "sender_mismatch" : dec === "bill_mismatch" ? "bill_mismatch" : null;
+      if (kind && addAttn(run, kind, d.why, rec.ts)) toast(ATTN[kind][2], d.why || "", "warn");
+      break;
+    }
+    case "insights": {
+      const flags = d.flags || [];
+      let added = 0;
+      for (const f of flags) if (addAttn(run, f.kind, f.message, rec.ts)) added++;
+      if (added && flags.length) toast("Needs your attention", flags[0].message + (flags.length > 1 ? ` (+${flags.length - 1} more)` : ""), "warn");
+      break;
+    }
+    case "killed": run.status = "stopped"; run.killed = d; setStopped(d.reason); break;
+    case "run_end":
+      run.outcomes = d.outcomes || [];
+      run.seconds = d.seconds;
+      run.tokens = Math.max(run.tokens, Number(d.llm_tokens) || 0);
+      run.cost = Math.max(run.cost, Number(d.cost_usd) || 0);
+      if (d.llm_calls != null) run.calls = Math.max(run.calls, Number(d.llm_calls) || 0);
+      run.status = run.outcomes.some((o) => o.outcome === "stopped") ? "stopped" : "done";
+      break;
+  }
+  run.v++;
+  if (IV.has(k)) run.iv++;
+}
+function ingest(rec) {
+  if (!rec || typeof rec !== "object" || !rec.kind) return;
+  const key = rec.hash || `${rec.run_id}|${rec.seq}|${rec.kind}|${rec.ts}`;
+  if (S.seen.has(key)) return;
+  S.seen.add(key);
+  const run = rec.run_id && rec.run_id !== "system" ? getRun(rec.run_id) : null;
+  try { apply(rec, run); } catch (_) { /* one odd record must never break the monitor */ }
+  S.all.push(rec);
+  if (S.all.length > 5000) S.all.splice(0, 1000);
+  if (run) run.events.push(rec);
+  S.pending.push(rec);
+  schedule();
+}
+
+// ---- event wording ----
+function cat(k, d) {
+  if (HOT.has(k)) return "bad";
+  switch (k) {
+    case "run_start": case "run_end": case "step": case "watch_start": case "report_sent": return "flow";
+    case "tool_call": return "tool";
+    case "llm_output": return "llm";
+    case "verify": return d.ok ? "ok" : "bad";
+    case "bill_check": return d.ok ? "ok" : "warn";
+    case "health": case "insights": case "degraded": return "warn";
+    case "firewall": return fwHit(d) ? "warn" : "teal";
+    case "rule_found": case "dedupe": return "teal";
+    case "decision": return "decision";
+    default: return "quiet";
+  }
+}
+function isWarnRow(k, d) {
+  if (k === "firewall") return fwHit(d);
+  if (k === "insights" || k === "health" || k === "degraded") return true;
+  if (k === "bill_check") return !d.ok;
+  if (k === "decision") return /^(quarantine|hold|flag_|bill_mismatch)/.test(String(d.decision || ""));
+  return false;
+}
+function isProblem(k, d) {
+  return HOT.has(k) || isWarnRow(k, d) || (k === "verify" && !d.ok) || (k === "run_end" && (d.outcomes || []).some((o) => (TONE[o.outcome] || "neutral") !== "ok" && TONE[o.outcome] !== "neutral"));
+}
+function argStr(a) {
+  return Object.entries(a || {}).filter(([k]) => k !== "body").map(([k, v]) => `${k}=${typeof v === "string" ? JSON.stringify(v) : JSON.stringify(v)}`).join(", ");
+}
+function fwBrief(d) {
+  const p = [`${esc(d.source || "")}: <span class="${fwHit(d) ? "warn" : "q"}">${esc(d.level || "?")}</span>`];
+  if (d.hidden_level && d.hidden_level !== "clean") p.push(`<span class="warn">hidden text ${esc(d.hidden_level)}</span> (${esc((d.hidden_findings || []).join(", "))})`);
+  const hr = d.hostile_rows || [];
+  if (hr.length) p.push(`<span class="warn">${plural(hr.length, "hostile row")}</span>: ` + esc(hr.map((r) => `row ${r.row} (${(r.signatures || []).join(", ")})`).join("; ")));
+  const f = d.findings || [];
+  if (f.length) p.push(esc(f.map((x) => (x && x.signature) || x).join(", ")));
+  if (d.formula_cells) p.push(`${plural(d.formula_cells, "formula cell")} made inert`);
+  if ((d.payment_redirect || []).length) p.push(`<span class="warn">payment redirection</span>: “${esc(d.payment_redirect[0])}”`);
+  if (d.note) p.push(`<span class="q">${esc(d.note)}</span>`);
+  return p.join(" · ");
+}
+function brief(k, d) {
+  switch (k) {
+    case "run_start": return `<b>new delivery</b> ${esc(d.file || "")}`;
+    case "step": {
+      const x = [];
+      if (d.attempt) x.push(`attempt ${d.attempt}`);
+      if (d.via) x.push(`via ${d.via}`);
+      if (d.rows != null) x.push(`${int(d.rows)} rows`);
+      if (d.account) x.push(d.account);
+      if (d.fingerprint) x.push(`layout ${d.fingerprint}`);
+      if (d.kind) x.push(d.kind);
+      if (d.file && d.step !== "receive") x.push(d.file);
+      return `▸ <b>${esc(d.step)}</b>` + (x.length ? ` <span class="q">${esc(x.join(" · "))}</span>` : "");
+    }
+    case "tool_call": return `<span class="fn">${esc(d.tool)}</span>(${esc(trunc(argStr(d.args), 220))})`;
+    case "tool_result": return `${esc(d.tool)} ✓ ${d.seconds != null ? esc(d.seconds) + "s " : ""}${esc(trunc(d.result == null ? "" : JSON.stringify(d.result), 200))}`;
+    case "tool_error": return `${esc(d.tool)}: ${esc(d.error)}`;
+    case "tool_cancelled": return `<b>cancelled</b> ${esc(d.tool)}: ${esc(d.note || "")}`;
+    case "firewall": return fwBrief(d);
+    case "verify": return `${d.ok ? '<span class="ok">✓ adds up</span>' : '<span class="bad">✗ does not add up</span>'} · ${esc(d.source || "")}${d.method ? " · " + esc(String(d.method).replace(/_/g, " ")) : ""} · ${esc(d.detail || "")}`;
+    case "rule_found": return `known layout <b>${esc(d.fingerprint)}</b>: ${esc(d.note || "no model call needed")}${d.times_proven ? ` <span class="q">(proven ${esc(d.times_proven)}×)</span>` : ""}`;
+    case "mapping_rejected": return `${esc(d.source)}: ${esc(d.reason)}`;
+    case "llm_prompt": return `${esc(d.purpose || "model")} prompt · ${int(String(d.prompt || "").length)} chars <span class="q">(click to read what the model saw)</span>`;
+    case "llm_output": return `${esc(d.purpose || "")} → ${esc(trunc(JSON.stringify(d.output ?? ""), 200))}${d.budget ? ` <span class="q">· ${int(d.budget.tokens)} tokens</span>` : ""}`;
+    case "degraded": return esc(d.what || "");
+    case "decision": return `<b>${esc(pretty(d.decision))}</b> · ${esc(d.why || "")}`;
+    case "dedupe": return `${int(d.rows)} rows · ${int(d.new)} new · ${int(d.already_in_ledger)} already in ledger`;
+    case "health": return `<span class="warn">${plural((d.problems || []).length, "problem")}</span>: ` + esc((d.problems || []).map((p) => `line ${p.line} ${String(p.kind || "").replace(/_/g, " ")}`).join("; "));
+    case "bill_check": return d.ok ? `<span class="ok">✓ bill adds up</span> · total ${esc(d.total)}` : `<span class="warn">✗ bill does not add up</span> · ${esc((d.problems || []).join("; "))}`;
+    case "insights": return `<span class="warn">${plural((d.flags || []).length, "item")}</span> for you: ` + esc((d.flags || []).map((f) => String(f.kind || "").replace(/_/g, " ")).join(", "));
+    case "policy_denied": return `<b>DENIED</b> ${esc(d.tool)}: ${esc(d.reason)}`;
+    case "rolled_back": return `<b>rolled back</b>: ${esc(d.note || "ledger unchanged")}`;
+    case "killed": return `<b>stopped</b>: ${esc(d.reason)} — ${esc(d.note || "")}`;
+    case "kill_switch": return `<b>kill switch engaged</b>: ${esc(d.reason)}`;
+    case "error": return esc(d.error || "error");
+    case "run_end": return (d.outcomes || []).map((o) => `<span class="${({ok: "ok", warn: "warn", bad: "bad"})[TONE[o.outcome]] || "q"}">${esc(LABEL[o.outcome] || o.outcome)}</span>`).join(", ") +
+      ` · ${esc(d.seconds)}s · ${plural(d.llm_calls || 0, "model call")} · ${int(d.llm_tokens || 0)} tokens · ${money(d.cost_usd)}`;
+    case "report_sent": return `report sent to <b>${esc(d.to)}</b> · ${plural(d.statements || 0, "file")} · ${esc(d.outbox || "")}`;
+    case "watch_start": return `agent online · model <b>${esc(d.model || "none")}</b> · polling every ${esc(d.poll_seconds)}s · v${esc(d.version)}`;
+    default: return esc(trunc(JSON.stringify(d), 300));
+  }
+}
+function jsonHtml(obj) {
+  const s = esc(JSON.stringify(obj, null, 2));
+  return s.replace(/(&quot;(?:\\&quot;|\\.|[^\\&]|&(?!quot;))*&quot;)(\s*:)?|\b(true|false|null)\b|(-?\b\d+(?:\.\d+)?(?:[eE][+-]?\d+)?\b)/g,
+    (m, str, colon, kw, num) => str ? (colon ? `<span class="j-key">${str}</span>${colon}` : `<span class="j-str">${str}</span>`)
+      : kw ? `<span class="j-kw">${kw}</span>` : num ? `<span class="j-num">${num}</span>` : m);
+}
+function detailHtml(rec) {
+  const d = rec.data || {};
+  if (rec.kind === "llm_prompt") return `<div class="mh">What the model was shown (${esc(d.purpose || "")}). Hostile text never appears here.</div><pre>${esc(d.prompt || "")}</pre>`;
+  if (rec.kind === "error" && d.traceback) return `<div class="mh">${esc(d.error || "error")}</div><pre>${esc(d.traceback)}</pre>`;
+  return `<pre>${jsonHtml(d)}</pre><div class="mh">${esc(rec.run_id)} · seq ${esc(rec.seq)} · hash ${esc(String(rec.hash || "").slice(0, 16))}… (each record carries the hash of the previous one)</div>`;
+}
+
+// ---- rendering ----
+function schedule() { if (!S.dirty) { S.dirty = true; requestAnimationFrame(render); } }
+function currentRun() {
+  if (S.sel && S.runs.has(S.sel)) return S.runs.get(S.sel);
+  const id = S.order[S.order.length - 1];
+  return id ? S.runs.get(id) : null;
+}
+function render() {
+  S.dirty = false;
+  const cur = currentRun();
+  renderStatus(); renderBanner(); renderSidebar(cur); renderHeader(cur); renderPath(cur); renderTiles(cur); renderInspector(cur); renderConsole();
+}
+function renderStatus() {
+  const pill = $("pill"), b = $("stop");
+  let cls = "idle", txt = "Connecting…";
+  if (S.stopped) { cls = "bad"; txt = "Stopped"; }
+  else if (S.online) { cls = "ok"; txt = "Armed · watching"; }
+  else if (S.everOnline) { cls = "idle"; txt = "Agent offline"; }
+  pill.className = "pill " + cls;
+  pill.querySelector("span").textContent = txt;
+  b.disabled = S.stopped || S.stopping;
+  b.querySelector(".lbl").textContent = S.stopped ? "Stopped" : S.stopping ? "Stopping…" : "Stop";
+  $("subtitle").textContent = S.stopped ? "Stopped · nothing runs until a human resumes it"
+    : `Live monitor · ${S.agent && S.agent.model ? S.agent.model + " on this machine" : "local agent"}`;
+}
+function renderBanner() {
+  const el = $("banner");
+  if (!S.stopped) { el.hidden = true; return; }
+  el.hidden = false;
+  const t = `Kill switch engaged: ${String(S.reason || "kill switch").replace(/\.$/, "")}.`;
+  setHTML(el, `${svg("octagon")}<div><div class="bt">${esc(t)}</div><div class="bd">Nothing was committed. Run <code>tallyman resume</code> to re-arm.</div></div>`);
+}
+function renderSidebar(cur) {
+  $("live").classList.toggle("sel", !S.sel);
+  $("evcount").textContent = int(S.all.length);
+  $("dlcount").textContent = S.order.length ? String(S.order.length) : "";
+  const list = $("dlist");
+  if (S.order.length && list.querySelector(".sb-empty")) list.textContent = "";
+  for (const id of S.order) {
+    const r = S.runs.get(id);
+    let el = S.dl.get(id);
+    if (!el) {
+      el = document.createElement("button");
+      el.type = "button"; el.className = "sb-item dl"; el.dataset.run = id;
+      el.innerHTML = '<span class="ic"></span><span class="txt"><span class="nm"></span><span class="sub"></span></span><span class="st"></span>';
+      list.appendChild(el); S.dl.set(id, el);
+    }
+    const tone = runTone(r), label = runLabel(r), state = `${tone}|${r.file}|${label}|${S.sel === id}`;
+    if (el.dataset.state === state) continue;
+    el.dataset.state = state;
+    el.className = `sb-item dl tone-${tone}` + (S.sel === id ? " sel" : "");
+    setHTML(el.querySelector(".ic"), svg(fileKind(r.file)));
+    el.querySelector(".nm").textContent = r.file;
+    el.querySelector(".sub").textContent = label;
+    const st = el.querySelector(".st"), want = tone === "run" ? (S.stopped ? "bad" : "spin") : tone;
+    if (st.dataset.g !== want) { st.dataset.g = want; st.innerHTML = want === "spin" ? spinner() : svg(GLYPH[want] || "dash"); }
+    el.title = `${r.file} — ${label}`;
+  }
+  if (!S.sel && cur && cur.status === "running" && !cur.shown) { cur.shown = true; const el = S.dl.get(cur.id); if (el) el.scrollIntoView({block: "nearest"}); }
+  renderFoot();
+}
+function renderFoot() {
+  const c = {ok: 0, neutral: 0, warn: 0, bad: 0};
+  let tok = 0, cost = 0;
+  for (const id of S.order) {
+    const r = S.runs.get(id);
+    tok += r.tokens; cost += r.cost;
+    for (const o of (r.outcomes || [])) c[TONE[o.outcome] || "neutral"]++;
+    if (r.status === "stopped" && !(r.outcomes || []).length) c.bad++;
+  }
+  const total = c.ok + c.neutral + c.warn + c.bad;
+  const seg = (k) => c[k] ? `<i class="b-${k}" style="width:${(c[k] / total * 100).toFixed(2)}%"></i>` : "";
+  const words = {ok: "proven or checked", neutral: "nothing to do", warn: "held back", bad: "stopped"};
+  const leg = ["ok", "neutral", "warn", "bad"].filter((k) => c[k]).map((k) => `<span><i class="d b-${k}"></i>${c[k]} ${words[k]}</span>`).join("");
+  setHTML($("sbfoot"), `<div class="bar">${total ? seg("ok") + seg("neutral") + seg("warn") + seg("bad") : ""}</div><div class="leg">${leg || "<span>No outcomes yet</span>"}</div>` +
+    `<div class="agentline">${svg("chip")}<span>${esc(S.agent && S.agent.model ? S.agent.model : "local model")} · ${money(cost)} total</span></div>`);
+}
+function durText(r) {
+  if (r.seconds != null) return `${r.seconds}s`;
+  if (r.t0 == null) return "";
+  const now = Date.now() / 1000;
+  const ref = r.status === "running" && !S.stopped && now - r.t1 < 900 ? now : r.t1;
+  const s = Math.max(0, ref - r.t0);
+  return s < 10 ? `${s.toFixed(1)}s` : `${Math.round(s)}s`;
+}
+function renderHeader(r) {
+  $("golive").hidden = !S.sel;
+  if (!r) { setHTML($("hd-ic"), svg("tray")); return; }
+  const tone = runTone(r);
+  $("hd-ic").className = `hd-ic tone-${tone}`;
+  setHTML($("hd-ic"), svg(fileKind(r.file)));
+  $("hd-k").textContent = (S.sel ? `Delivery ${runTag(r)}` : r.status === "running" ? `Now processing · delivery ${runTag(r)}` : `Latest delivery · ${runTag(r)}`) + ` · started ${fmtTime(r.t0)}`;
+  $("hd-t").textContent = r.file; $("hd-t").title = r.file;
+  let badge;
+  if (r.status === "running") badge = S.stopped ? `<span class="badge tone-bad">${svg("stopsq")}Stopping</span>` : `<span class="badge tone-run">${spinner()}Running</span>`;
+  else if ((r.outcomes || []).length) badge = r.outcomes.map((o) => `<span class="badge tone-${TONE[o.outcome] || "neutral"}">${esc(LABEL[o.outcome] || pretty(o.outcome))}</span>`).join("");
+  else badge = `<span class="badge tone-${tone}">${esc(runLabel(r))}</span>`;
+  setHTML($("hd-b"), badge);
+  $("hd-d").textContent = durText(r);
+}
+function renderPath(r) {
+  const el = $("path");
+  if (!el.children.length) el.innerHTML = STEPS.map((s, i) => (i ? '<span class="chev">›</span>' : "") + `<span class="crumb" data-s="${s}" title="${s}"><span class="g"></span><span class="lbl">${s}</span></span>`).join("");
+  const tone = r ? runTone(r) : "neutral", curI = r && r.step ? STEPS.indexOf(r.step) : -1;
+  let lastI = -1;
+  if (r) STEPS.forEach((s, i) => { if (r.reached.has(s)) lastI = i; });
+  el.querySelectorAll(".crumb").forEach((c, i) => {
+    const s = STEPS[i];
+    let st = "pending";
+    if (r) {
+      if (r.status === "running") st = i === curI ? (S.stopped ? "failed" : "active") : r.reached.has(s) ? "done" : i < curI ? "skipped" : "pending";
+      else {
+        st = r.reached.has(s) ? "done" : "skipped";
+        if (i === lastI && (tone === "warn" || tone === "bad")) st = tone === "bad" ? "failed" : "flag";
+      }
+    }
+    if (c.dataset.st === st) return;
+    c.dataset.st = st; c.className = "crumb " + st;
+    c.querySelector(".g").innerHTML = st === "done" ? svg("checkthin") : st === "failed" ? svg("xthin") : st === "flag" ? svg("warnthin")
+      : st === "active" ? '<i class="pulse"></i>' : st === "skipped" ? svg("dashthin") : svg("ring");
+  });
+}
+function renderTiles(r) {
+  const live = !S.sel, runs = live ? S.order.map((id) => S.runs.get(id)) : r ? [r] : [];
+  const sum = (f) => runs.reduce((a, x) => a + (Number(x[f]) || 0), 0);
+  const tools = sum("tools"), tok = sum("tokens"), cost = sum("cost"), den = sum("denials"), fw = sum("fw"), calls = sum("calls");
+  const scope = live ? "this session" : "this delivery";
+  const tiles = [
+    ["wrench", "Tool calls", int(tools), scope, ""],
+    ["chip", "Model tokens", int(tok), plural(calls, "model call"), ""],
+    ["coin", "Cost so far", money(cost), "local, no API key", ""],
+    ["nosign", "Policy denials", int(den), den ? "actions refused" : "none refused", den ? "alert-bad" : ""],
+    ["shield", "Firewall hits", int(fw), fw ? "hostile text caught" : "all clean", fw ? "alert-warn" : ""]
+  ];
+  setHTML($("tiles"), tiles.map(([ic, lb, v, sub, cls]) => `<div class="tile ${cls}"><div class="lb">${svg(ic)}${esc(lb)}</div><div class="val">${esc(v)}</div><div class="sub">${esc(sub)}</div></div>`).join(""));
+}
+function proofGroup(r) {
+  const h = `<h3>${svg("seal")}Proof</h3>`, p = r && r.proof;
+  if (!p) {
+    const why = !r ? "No delivery yet." : r.status === "running" ? "Not proven yet. Nothing is imported until the file's own numbers add up."
+      : "Nothing to prove: no statement or bill in this delivery.";
+    return `<section class="grp">${h}<div class="none">${esc(why)}</div></section>`;
+  }
+  const d = p.d || {};
+  if (p.kind === "verify") {
+    const ok = !!d.ok;
+    const chips = [d.rows != null ? `${int(d.rows)} rows` : "", d.decimal ? `decimal mark: ${d.decimal}` : "", d.date_order ? `dates: ${d.date_order}` : ""]
+      .filter(Boolean).map((c) => `<span class="chip">${esc(c)}</span>`).join("");
+    const tries = r.verifies > 1 ? ` · attempt ${r.verifies}` : "";
+    return `<section class="grp">${h}<div class="proof tone-${ok ? "ok" : "bad"}">${svg(ok ? "check" : "xmark", "big")}<div><div class="t">${ok ? "Adds up" : "Does not add up"}</div>` +
+      `<div class="m">${esc(METHOD[d.method] || (d.method ? pretty(d.method) : "Balance check"))} · read by ${esc(d.source || "?")}${esc(tries)}</div>` +
+      `<div class="dt">${esc(d.detail || "")}</div>${chips ? `<div class="chips">${chips}</div>` : ""}</div></div></section>`;
+  }
+  if (p.kind === "bill") {
+    const ok = !!d.ok;
+    const lines = (d.lines || []).slice(0, 8).map((l) => `<tr class="${l.role === "total" || l.role === "subtotal" ? "tot" : ""}"><td>${esc(l.label)}</td><td>${esc(l.amount)}</td></tr>`).join("");
+    const probs = (d.problems || []).map((x) => `<div class="dt">${esc(x)}</div>`).join("");
+    return `<section class="grp">${h}<div class="proof tone-${ok ? "ok" : "warn"}">${svg(ok ? "check" : "warn", "big")}<div><div class="t">${ok ? "Bill adds up" : "Bill does not add up"}</div>` +
+      `<div class="m">items → subtotal → tax → total${d.total ? ` · total ${esc(d.total)}` : ""}${!ok && d.expected ? ` · its lines give ${esc(d.expected)}` : ""}</div>` +
+      `${probs}${lines ? `<table class="lines">${lines}</table>` : ""}${d.encoding ? `<div class="dt muted">${esc(d.encoding)}</div>` : ""}</div></div></section>`;
+  }
+  const probs = d.problems || [];
+  const items = probs.slice(0, 6).map((x) => `<li><b>Line ${esc(x.line)}</b> · ${esc(pretty(x.kind))}<div class="muted">${esc(trunc(x.detail, 170))}</div></li>`).join("");
+  return `<section class="grp">${h}<div class="proof tone-warn">${svg("warn", "big")}<div><div class="t">Broken rows</div><div class="m">${plural(probs.length, "problem")}, listed line by line</div>` +
+    `<ul class="probs">${items}</ul>${probs.length > 6 ? `<div class="muted">+${probs.length - 6} more</div>` : ""}${d.note ? `<div class="dt muted">${esc(d.note)}</div>` : ""}</div></div></section>`;
+}
+function decisionGroup(r) {
+  const h = `<h3>${svg("branch")}Latest decision</h3>`, d = r && r.decision;
+  if (!d) return `<section class="grp">${h}<div class="none">${r ? "No decision yet." : "—"}</div></section>`;
+  const w = /^(quarantine|hold|flag_|bill_mismatch|data_breaks)/.test(String(d.decision || ""));
+  return `<section class="grp dec">${h}<span class="cap${w ? " w" : ""}">${esc(pretty(d.decision))}</span><div class="why">${esc(d.why || "")}</div></section>`;
+}
+function outcomeGroup(r) {
+  const h = `<h3>${svg("tray")}Outcome</h3>`;
+  if (!r) return `<section class="grp">${h}<div class="none">—</div></section>`;
+  if (r.status === "running") return `<section class="grp">${h}<div class="runline">${S.stopped ? svg("stopsq") : svg("hourglass")}<span>${S.stopped ? "Stopping…" : "Working on it"}${r.step ? " · " + esc(r.step) : ""}</span></div></section>`;
+  const outs = r.outcomes || [];
+  if (!outs.length) return `<section class="grp">${h}<div class="o"><div class="oh"><span class="badge tone-bad">Stopped</span></div><div class="dt">${esc((r.killed && (r.killed.note || r.killed.reason)) || "stopped")}</div></div></section>`;
+  const rows = outs.map((o) => {
+    const t = TONE[o.outcome] || "neutral";
+    const nums = (o.rows_new || o.rows_dup) ? `<div class="chips"><span class="chip">${int(o.rows_new)} new</span><span class="chip">${int(o.rows_dup)} already in ledger</span></div>` : "";
+    return `<div class="o"><div class="oh"><span class="badge tone-${t}">${esc(LABEL[o.outcome] || pretty(o.outcome))}</span><span class="of" title="${esc(o.file)}">${esc(o.file)}</span></div><div class="dt">${esc(o.reason || "")}</div>${nums}</div>`;
+  }).join("");
+  return `<section class="grp">${h}${rows}<div class="meta">${r.seconds != null ? esc(r.seconds) + "s · " : ""}${plural(r.calls, "model call")} · ${money(r.cost)}</div></section>`;
+}
+function attentionGroup() {
+  const items = S.sel ? S.attn.filter((a) => a.run === S.sel) : S.attn, n = items.length;
+  const h = `<h3>${svg("bell")}Needs your attention${n ? `<span class="n">${n}</span>` : ""}</h3>`;
+  if (!n) return `<section class="grp">${h}<div class="none">${S.sel ? "Nothing for this delivery." : "Nothing yet. Duplicate charges, price rises, fraud warnings and bills that do not add up show up here."}</div></section>`;
+  const li = items.slice().reverse().slice(0, 40).map((a) => {
+    const [ic, tone, title] = ATTN[a.kind] || ["excl", "warn", pretty(a.kind)];
+    return `<li class="tone-${tone}">${svg(ic)}<div><div class="at">${esc(title)}</div><div class="am">${esc(a.msg)}</div><div class="src">${esc(a.file)}</div></div></li>`;
+  }).join("");
+  return `<section class="grp attn">${h}<ul>${li}</ul></section>`;
+}
+function renderInspector(r) {
+  const key = `${r ? r.id + ":" + r.iv + ":" + r.status : "none"}|${S.attnV}|${S.sel || "live"}|${S.stopped}`;
+  const el = $("insp");
+  if (el._k === key) return;
+  el._k = key;
+  el.innerHTML = proofGroup(r) + decisionGroup(r) + outcomeGroup(r) + attentionGroup();
+}
+function matches(rec) {
+  if (S.sel && rec.run_id !== S.sel) return false;
+  const d = rec.data || {};
+  if (S.filter === "decisions") return KEY.has(rec.kind);
+  if (S.filter === "problems") return isProblem(rec.kind, d);
+  return true;
+}
+function rowFor(rec) {
+  const k = rec.kind, d = rec.data || {}, row = document.createElement("div");
+  row.className = "row" + (HOT.has(k) ? " hot" : isWarnRow(k, d) ? " warn" : QUIET.has(k) ? " quiet" : MUTED.has(k) ? " muted" : "");
+  const run = rec.run_id && rec.run_id !== "system" ? S.runs.get(rec.run_id) : null;
+  let det;
+  try { det = brief(k, d); } catch (_) { det = esc(trunc(JSON.stringify(d), 300)); }
+  row.innerHTML = `<span class="c-time">${fmtTime(rec.ts)}</span><span class="c-run"${run ? ` data-run="${esc(run.id)}" title="Show delivery ${esc(runTag(run))}"` : ""}>${run ? esc(runTag(run)) : "—"}</span>` +
+    `<span class="c-kind k-${cat(k, d)}"><i class="dot"></i>${esc(k)}</span><span class="c-det">${det}</span>`;
+  row._rec = rec;
+  return row;
+}
+function renderConsole() {
+  const body = $("tbody");
+  let rows = null;
+  if (S.rebuild) {
+    S.rebuild = false; S.pending = [];
+    body.textContent = "";
+    const src = S.sel ? (S.runs.get(S.sel) || {events: []}).events : S.all;
+    rows = src.filter(matches).slice(-MAXROWS);
+    S.pinned = true;
+  } else if (S.pending.length) {
+    rows = S.pending.filter(matches);
+    S.pending = [];
+  }
+  if (rows && rows.length) {
+    const e = body.querySelector(".empty");
+    if (e) e.remove();
+    const frag = document.createDocumentFragment();
+    for (const rec of rows) frag.appendChild(rowFor(rec));
+    body.appendChild(frag);
+    while (body.childElementCount > MAXROWS) body.firstElementChild.remove();
+  }
+  if (!body.childElementCount) body.innerHTML = `<div class="empty">${S.filter === "problems" ? "No problems so far." : S.filter === "decisions" ? "No decisions yet." : "No events yet."}</div>`;
+  if (S.pinned) body.scrollTop = body.scrollHeight;
+  $("jump").hidden = S.pinned;
+}
+
+// ---- notifications ----
+function toast(title, body, tone) {
+  if (!S.live) return;
+  const box = $("toasts"), t = document.createElement("div");
+  t.className = "toast tone-" + (tone || "neutral");
+  t.innerHTML = `<div class="appic">${tally()}</div><div><div class="th"><b>${esc(title)}</b><span>now</span></div><div class="tb">${esc(body)}</div></div>`;
+  box.prepend(t);
+  while (box.childElementCount > 2) box.lastElementChild.remove();
+  setTimeout(() => { t.classList.add("out"); setTimeout(() => t.remove(), 400); }, 5000);
+}
+
+// ---- status and the kill switch ----
+function setStopped(reason) {
+  const was = S.stopped;
+  S.stopped = true; S.stopping = false;
+  if (reason) S.reason = reason;
+  if (!was && !S.toastedStop) { S.toastedStop = true; toast("Tallyman stopped", `Kill switch engaged: ${S.reason || "stopped"}. Nothing was committed.`, "bad"); }
+  for (const el of S.dl.values()) el.dataset.state = "";
+  schedule();
+}
+function onStatus(s) {
+  S.live = true;
+  if (s && s.stopped) setStopped(s.reason);
+  else if (S.statusStopped === true && S.stopped) { S.stopped = false; S.reason = ""; S.toastedStop = false; for (const el of S.dl.values()) el.dataset.state = ""; }
+  S.statusStopped = !!(s && s.stopped);
+  schedule();
+}
+$("stop").addEventListener("click", async () => {
+  if (S.stopped || S.stopping) return;
+  S.stopping = true; renderStatus();
+  try {
+    const r = await fetch("/api/stop", {method: "POST"});
+    const s = await r.json();
+    S.stopping = false;
+    onStatus(s);
+  } catch (_) {
+    S.stopping = false; renderStatus();
+    S.live = true;
+    toast("Could not reach the agent", "The stop request did not get through. Run `tallyman stop`, or drop a file named STOP into the inbox.", "bad");
+  }
+});
+document.addEventListener("keydown", (e) => {
+  if ((e.metaKey || e.ctrlKey) && e.key === ".") { e.preventDefault(); $("stop").click(); }
+  else if (e.key === "Escape" && S.sel) select(null);
+});
+
+// ---- interaction ----
+function select(id) {
+  S.sel = id || null; S.rebuild = true;
+  for (const el of S.dl.values()) el.dataset.state = "";
+  schedule();
+}
+$("live").addEventListener("click", () => select(null));
+$("golive").addEventListener("click", () => select(null));
+$("dlist").addEventListener("click", (e) => { const b = e.target.closest("[data-run]"); if (b) select(b.dataset.run); });
+$("seg").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-f]");
+  if (!b) return;
+  S.filter = b.dataset.f;
+  for (const x of $("seg").children) x.classList.toggle("on", x === b);
+  S.rebuild = true; schedule();
+});
+$("tbody").addEventListener("click", (e) => {
+  const tag = e.target.closest(".c-run[data-run]");
+  if (tag) { select(tag.dataset.run); return; }
+  const row = e.target.closest(".row");
+  if (!row || !row._rec) return;
+  if (row.classList.toggle("open")) {
+    const x = document.createElement("div");
+    x.className = "more"; x.innerHTML = detailHtml(row._rec);
+    row.appendChild(x);
+    S.pinned = false; $("jump").hidden = false;
+  } else { const m = row.querySelector(".more"); if (m) m.remove(); }
+});
+$("tbody").addEventListener("scroll", () => {
+  const b = $("tbody"), p = b.scrollTop + b.clientHeight >= b.scrollHeight - 28;
+  if (p !== S.pinned) { S.pinned = p; $("jump").hidden = p; }
+});
+$("jump").addEventListener("click", () => { S.pinned = true; const b = $("tbody"); b.scrollTop = b.scrollHeight; $("jump").hidden = true; });
+setInterval(() => { const r = currentRun(); if (r && r.status === "running" && !S.stopped) $("hd-d").textContent = durText(r); }, 1000);
+
+// ---- connection ----
+function connect() {
+  let es;
+  try { es = new EventSource("/api/events"); } catch (_) { return; }
+  es.onopen = () => {
+    S.online = true; S.everOnline = true; S.live = false;
+    clearTimeout(S.liveTimer); S.liveTimer = setTimeout(() => { S.live = true; }, 1500);
+    schedule();
+  };
+  es.onmessage = (e) => { let rec; try { rec = JSON.parse(e.data); } catch (_) { return; } ingest(rec); };
+  es.addEventListener("status", (e) => { try { onStatus(JSON.parse(e.data)); } catch (_) { /* ignore */ } });
+  es.onerror = () => { S.online = false; schedule(); };
+}
+document.querySelectorAll("[data-ic]").forEach((e) => { e.innerHTML = svg(e.dataset.ic); e.style.display = "flex"; });
+fetch("/api/status").then((r) => r.json()).then((s) => { if (s && s.stopped) setStopped(s.reason); S.statusStopped = !!(s && s.stopped); }).catch(() => {});
+schedule();
+connect();
+</script>
+</body>
+</html>

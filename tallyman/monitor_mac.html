@@ -260,6 +260,9 @@ code{font-family:var(--mono);font-size:.92em;background:var(--ctl);padding:1px 5
   .crumb{padding:0 6px}
   .segctl button{padding:0 8px}
   .tile .val{font-size:18px}
+  .tile .lb{font-size:10.5px}
+  .tile .lb .i,.tile .sub{display:none}
+  .tile{padding:8px 9px}
 }
 @media (max-width:980px){
   .window{inset:0;border-radius:0}
@@ -450,7 +453,7 @@ function apply(rec, run) {
   if (k === "kill_switch") setStopped(d.reason);
   if (!run) return;
   if (run.t0 == null) run.t0 = rec.ts;
-  run.t1 = rec.ts;
+  if (run.t1 == null || (rec.ts >= run.t1 && rec.ts - run.t1 < 3600)) run.t1 = rec.ts;  // a replayed run can end with a record stamped today
   switch (k) {
     case "run_start": run.file = d.file || run.file; run.t0 = rec.ts; break;
     case "step": { const s = ALIAS[d.step] || d.step; if (STEPS.includes(s)) { run.step = s; run.reached.add(s); } break; }
@@ -479,7 +482,11 @@ function apply(rec, run) {
       if (added && flags.length) toast("Needs your attention", flags[0].message + (flags.length > 1 ? ` (+${flags.length - 1} more)` : ""), "warn");
       break;
     }
-    case "killed": run.status = "stopped"; run.killed = d; setStopped(d.reason); break;
+    case "killed":
+      run.status = "stopped"; run.killed = d;
+      run.decision = {decision: "stopped_by_kill_switch", why: `Kill switch engaged (${d.reason || "stopped"}): ${d.note || "nothing committed"}.`};
+      setStopped(d.reason);
+      break;
     case "run_end":
       run.outcomes = d.outcomes || [];
       run.seconds = d.seconds;
@@ -685,6 +692,7 @@ function durText(r) {
   const now = Date.now() / 1000;
   const ref = r.status === "running" && !S.stopped && now - r.t1 < 900 ? now : r.t1;
   const s = Math.max(0, ref - r.t0);
+  if (s > 6 * 3600) return "";
   return s < 10 ? `${s.toFixed(1)}s` : `${Math.round(s)}s`;
 }
 function renderHeader(r) {
@@ -742,6 +750,7 @@ function proofGroup(r) {
   const h = `<h3>${svg("seal")}Proof</h3>`, p = r && r.proof;
   if (!p) {
     const why = !r ? "No delivery yet." : r.status === "running" ? "Not proven yet. Nothing is imported until the file's own numbers add up."
+      : r.status === "stopped" ? "Stopped before anything was proven, so nothing was imported."
       : "Nothing to prove: no statement or bill in this delivery.";
     return `<section class="grp">${h}<div class="none">${esc(why)}</div></section>`;
   }
@@ -771,7 +780,7 @@ function proofGroup(r) {
 function decisionGroup(r) {
   const h = `<h3>${svg("branch")}Latest decision</h3>`, d = r && r.decision;
   if (!d) return `<section class="grp">${h}<div class="none">${r ? "No decision yet." : "—"}</div></section>`;
-  const w = /^(quarantine|hold|flag_|bill_mismatch|data_breaks)/.test(String(d.decision || ""));
+  const w = /^(quarantine|hold|flag_|bill_mismatch|data_breaks|stop)/.test(String(d.decision || ""));
   return `<section class="grp dec">${h}<span class="cap${w ? " w" : ""}">${esc(pretty(d.decision))}</span><div class="why">${esc(d.why || "")}</div></section>`;
 }
 function outcomeGroup(r) {
@@ -856,7 +865,7 @@ function toast(title, body, tone) {
   t.innerHTML = `<div class="appic">${tally()}</div><div><div class="th"><b>${esc(title)}</b><span>now</span></div><div class="tb">${esc(body)}</div></div>`;
   box.prepend(t);
   while (box.childElementCount > 2) box.lastElementChild.remove();
-  setTimeout(() => { t.classList.add("out"); setTimeout(() => t.remove(), 400); }, 5000);
+  setTimeout(() => { t.classList.add("out"); setTimeout(() => t.remove(), 400); }, 4500);
 }
 
 // ---- status and the kill switch ----

@@ -1,0 +1,39 @@
+/* Tallyman owner's report, mac theme: a clean desktop document on a soft window-grey page. */
+:root{color-scheme:light dark;
+  --page:#ececef;--sheet:#ffffff;--ink:rgba(0,0,0,.86);--ink2:rgba(0,0,0,.56);--ink3:rgba(0,0,0,.36);
+  --line:rgba(0,0,0,.1);--head:#f5f5f7;--zebra:#fafafb;--code:rgba(0,0,0,.055);--accent:#007aff;
+  --shadow:0 12px 40px rgba(20,20,50,.12),0 0 0 .5px rgba(0,0,0,.14)}
+@media (prefers-color-scheme:dark){:root{
+  --page:#161618;--sheet:#232326;--ink:rgba(255,255,255,.88);--ink2:rgba(235,235,245,.62);--ink3:rgba(235,235,245,.36);
+  --line:rgba(255,255,255,.1);--head:#2c2c2f;--zebra:#27272a;--code:rgba(255,255,255,.09);--accent:#0a84ff;
+  --shadow:0 12px 40px rgba(0,0,0,.5),0 0 0 .5px rgba(255,255,255,.12)}}
+*{box-sizing:border-box}
+html{background:var(--page)}
+body{margin:0;padding:28px 16px 40px;background:var(--page);color:var(--ink);
+  font:14px/1.55 -apple-system,BlinkMacSystemFont,"Helvetica Neue",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+main.report{max-width:900px;margin:0 auto;background:var(--sheet);border-radius:12px;box-shadow:var(--shadow);padding:30px 36px 34px;overflow-wrap:break-word}
+main.report h1{font-size:26px;line-height:1.2;font-weight:700;letter-spacing:-.022em;margin:0 0 6px}
+main.report h1+p{font-size:14.5px;color:var(--ink2);margin:0 0 6px;padding-bottom:18px;border-bottom:.5px solid var(--line)}
+main.report h2{font-size:17px;font-weight:650;letter-spacing:-.012em;margin:26px 0 10px;display:flex;align-items:center;gap:8px}
+main.report h2::before{content:"";width:4px;height:17px;border-radius:2px;background:var(--accent);flex:none}
+main.report p{margin:8px 0}
+main.report ul{list-style:none;margin:6px 0 10px;padding:0;border:.5px solid var(--line);border-radius:10px;overflow:hidden}
+main.report li{padding:9px 14px 9px 14px;border-top:.5px solid var(--line);line-height:1.5}
+main.report li:first-child{border-top:0}
+main.report li:nth-child(even){background:var(--zebra)}
+main.report table{width:100%;border-collapse:separate;border-spacing:0;margin:8px 0 12px;border:.5px solid var(--line);border-radius:10px;overflow:hidden;font-size:13px}
+main.report th{background:var(--head);color:var(--ink2);font-size:11.5px;font-weight:600;text-align:left;padding:7px 10px;border-bottom:.5px solid var(--line);white-space:nowrap}
+main.report td{padding:7px 10px;border-top:.5px solid var(--line);vertical-align:top;line-height:1.45}
+main.report tr:nth-child(2) td{border-top:0}
+main.report tr:nth-child(odd) td{background:var(--zebra)}
+main.report th+th,main.report td+td{border-left:.5px solid var(--line)}
+main.report code{font:12.5px/1.4 ui-monospace,"SF Mono",Menlo,Monaco,"JetBrains Mono",monospace;background:var(--code);padding:1px 5px;border-radius:5px}
+main.report td code{white-space:nowrap}
+main.report td:nth-child(2){white-space:nowrap}
+main.report b{font-weight:650}
+main.report hr{border:0;height:.5px;background:var(--line);margin:24px 0}
+@media (max-width:640px){
+  body{padding:0}
+  main.report{border-radius:0;box-shadow:none;padding:20px 16px 28px}
+  main.report table{display:block;overflow-x:auto}
+}

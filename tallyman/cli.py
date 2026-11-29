@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import datetime as dt
 import re
 import hashlib
@@ -130,7 +131,7 @@ def cmd_watch(cfg: Config, args) -> int:
     if kill.tripped:
         print(f"{C['red']}kill switch is engaged ({kill.reason}). Run `tallyman resume` first.{C['off']}")
         return 2
-    audit.emit("system", "watch_start", home=str(cfg.home), poll_seconds=cfg.poll_seconds, model=cfg.llm_model,
+    audit.emit("system", "watch_start", home=str(cfg.home), poll_seconds=cfg.poll_seconds, model=agent.llm.label,
                version=__version__)
     print(f"watching {cfg.home / 'inbox'} every {cfg.poll_seconds}s (Ctrl-C, `tallyman stop`, or drop a file named STOP)")
     try:
@@ -298,6 +299,8 @@ def cmd_demo(cfg: Config, args) -> int:
     if cfg.home.exists() and any(cfg.home.iterdir()) and not args.keep:
         if not (cfg.home / "ledger.db").exists() or args.fresh:
             pass
+    if getattr(args, "no_model", False):
+        cfg = dataclasses.replace(cfg, llm_base_url="off")
     files = synth.write_demo(cfg.home / "inbox", args.scenario)
     print(f"{len(files)} demo deliveries placed in {cfg.home / 'inbox'}:")
     for f in files:
@@ -421,6 +424,7 @@ def main(argv=None) -> int:
     au.add_argument("--path")
     d = sub.add_parser("demo", help="drop the demo statements into the inbox and run one cycle")
     d.add_argument("--scenario", default="all")
+    d.add_argument("--no-model", action="store_true", help="run without a model: heuristics and proof-guided search only")
     d.add_argument("--no-monitor", action="store_true")
     d.add_argument("--linger", type=int, default=0)
     d.add_argument("--keep", action="store_true")

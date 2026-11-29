@@ -148,3 +148,31 @@ def test_policy(tmp_path):
     with pytest.raises(Denied, match="outside"):
         pol.authorize("move_file", {"src": str(tmp_path / "inbox" / "a"), "dest": "/etc/a"}, b)
     pol.authorize("send_report", {"to": ["me@localhost"]}, b)
+
+
+def test_model_switched_off_fails_fast_and_honestly():
+    import time as _t
+
+    from tallyman.llm import LLMClient, LLMError
+
+    llm = LLMClient("off", "qwen2.5-coder:3b")
+    assert not llm.enabled and llm.label.startswith("no model")
+    t0 = _t.time()
+    with pytest.raises(LLMError, match="switched off"):
+        llm.chat_json("s", "u", ["a"])
+    assert _t.time() - t0 < 0.5
+    assert llm.ping().startswith("off")
+
+
+def test_dead_model_endpoint_is_not_retried_on_every_call():
+    import time as _t
+
+    from tallyman.llm import LLMClient, LLMError
+
+    llm = LLMClient("http://127.0.0.1:9/v1", "m", timeout=2, retries=0)
+    with pytest.raises(LLMError, match="transport"):
+        llm.chat_json("s", "u", ["a"])
+    t0 = _t.time()
+    with pytest.raises(LLMError, match="not retried"):
+        llm.chat_json("s", "u", ["a"])
+    assert _t.time() - t0 < 0.2

@@ -36,24 +36,34 @@ Then it reports to you, and only you: what was imported and proven, balances, bi
 attention (duplicate charges, price rises on recurring payments, new subscriptions, fraud-style emails, hostile
 text). It also lists the payments expected next and writes them to **`reports/upcoming.ics`** for your calendar.
 
-## Quick start (about 10 minutes, no accounts)
+## Quick start (2 minutes without a model, 10 with one; no accounts, no keys)
 
-Python 3.10+ and [Ollama](https://ollama.com) (free).
+Python 3.10+. Nothing else for the first run.
 
 ```bash
 git clone https://github.com/markivmarkiv/tallyman && cd tallyman
 python3 -m venv .venv && . .venv/bin/activate
 pip install -e ".[dev]"            # no runtime dependencies; this adds pytest
-ollama pull qwen2.5-coder:3b       # ~2 GB, free, runs on CPU
-cp .env.example .env               # optional: defaults work
 ```
 
 ```bash
-tallyman demo --linger 300         # 14 demo deliveries (fictional banks and suppliers), one unattended cycle
+tallyman demo --no-model --linger 300   # 14 demo deliveries (fictional banks and suppliers), one unattended cycle
 ```
 
-Open **http://127.0.0.1:8788** to watch it live, with a STOP button. On a laptop CPU the cycle takes about 2 minutes,
-most of it the model reading two unfamiliar layouts. Then:
+Open **http://127.0.0.1:8788** to watch it, with a STOP button. Without a model the cycle takes about a second: layouts
+are read by the built-in heuristics and the proof-guided search, and every outcome is the same as with the model
+(the model only proposes; the arithmetic decides either way).
+
+With the free local model (the full agent, as in the video): install [Ollama](https://ollama.com), then
+
+```bash
+ollama pull qwen2.5-coder:3b       # ~2 GB, free, runs on CPU
+cp .env.example .env               # optional: defaults work
+rm -rf tallyman-data && tallyman demo --linger 300
+```
+
+On a laptop CPU this cycle takes about 4 minutes, most of it the model reading two unfamiliar layouts. If the model
+is down mid-run, Tallyman notices once, carries on without it and says so in the trace. Then:
 
 ```bash
 tallyman ledger --rows 10                                  # balances, recent rows, batches

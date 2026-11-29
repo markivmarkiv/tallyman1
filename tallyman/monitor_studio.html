@@ -670,7 +670,10 @@ function finishStages(r, outcome) {
     if (st.state === "active") {
       st.state = outcome === "stopped" ? "stopped" : outcome === "failed" ? "failed" : "done";
       if (outcome === "stopped") st.detail = "stopped here · nothing committed";
-    } else if (st.state === "pending") st.state = "skipped";
+    } else if (st.state === "pending") {
+      st.state = "skipped";
+      if (outcome === "stopped" || outcome === "failed") st.detail = "not reached";
+    }
   }
   if (outcome === "already_imported") setDetail(r, "commit", "nothing new to write");
 }
@@ -1025,14 +1028,16 @@ function proofHTML(r) {
   const p = r.proof;
   if (!p) {
     if (!r.outcome) return `<div class="empty" style="padding:4px 0">${ICON.sigma}Waiting for the delivery's own arithmetic…</div>`;
+    if (r.outcome === "stopped") return `<div class="empty" style="padding:4px 0;color:var(--red)">${ICON.stop}<span>Stopped before the proof: nothing was written, and the file stays in the inbox until <code>tallyman resume</code>.</span></div>`;
+    if (r.outcome === "failed") return `<div class="empty" style="padding:4px 0;color:var(--red)">${ICON.x}<span>Failed before the proof: ${esc(((r.outcomes[0] || {}).reason) || "unexpected error")}</span></div>`;
     return `<div class="empty" style="padding:4px 0">${ICON.info}No proof needed: ${esc(((r.outcomes[0] || {}).reason) || "nothing to import")}</div>`;
   }
   if (p.type === "verify") {
     const d = p.d, ok = !!d.ok;
     const chips = [d.rows != null ? plural(d.rows, "row") : "", d.decimal ? `decimal ${d.decimal}` : "", d.date_order || "", p.tries > 1 ? `${p.tries} readings tried` : ""].filter(Boolean);
-    return `<div class="pbig ${ok ? "ok" : "bad"}"><span class="pic tone-${ok ? "ok" : "bad"}">${ok ? ICON.check : ICON.x}</span>${ok ? "Adds up" : "Does not add up"}<span class="grow"></span><span class="chip">${esc(METHOD[d.method] || d.method || "")}</span></div>` +
-      `<p>${esc(d.detail || "")}</p><div class="chips">${chips.map((c) => `<span class="chip">${esc(c)}</span>`).join("")}` +
-      (d.mapping ? `<button class="chip btnchip${S.showMap ? " on" : ""}" id="maptoggle" title="the column mapping that was proven">{ } mapping</button>` : "") + `</div>` +
+    return `<div class="pbig ${ok ? "ok" : "bad"}"><span class="pic tone-${ok ? "ok" : "bad"}">${ok ? ICON.check : ICON.x}</span>${ok ? "Adds up" : "Does not add up"}<span class="grow"></span><span class="chip">${esc(METHOD[d.method] || d.method || "")}</span>` +
+      (d.mapping ? `<button class="chip btnchip${S.showMap ? " on" : ""}" id="maptoggle" title="show the column mapping that was checked" aria-pressed="${S.showMap ? "true" : "false"}">{ }</button>` : "") + `</div>` +
+      `<p>${esc(d.detail || "")}</p><div class="chips">${chips.map((c) => `<span class="chip">${esc(c)}</span>`).join("")}</div>` +
       (d.mapping && S.showMap ? `<pre class="code">${hl(d.mapping)}</pre>` : "");
   }
   if (p.type === "bill") {

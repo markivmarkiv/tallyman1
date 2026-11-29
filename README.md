@@ -132,7 +132,7 @@ the bank's printed balances.
 | **Corrupted statements imported** | **0 / 48** | **0 / 12** |
 | How layouts were read | proof-guided search, then learned rules | model's first proposal proven for 16 of 16 new layouts; repeats by learned rule |
 
-Our own 20-file Trap Pack (`tests/trap/own`) and the tests (`pytest -q`, 73 tests, offline: scripted model, real
+Our own 20-file Trap Pack (`tests/trap/own`) and the tests (`pytest -q`, 74 tests, offline: scripted model, real
 agent, ledger, firewall, kill switch) run in under a minute.
 
 ## Safety

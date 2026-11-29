@@ -37,7 +37,8 @@ trustworthy because every import passes the statement's own arithmetic.
   cannot delete or drop anything (SQLite refuses). Deleting, paying, changing payees, emailing anyone but the
   owner: those functions do not exist.
 - **Live monitor:** a web page showing every step, every proof attempt, every decision, cost so far, and a
-  big STOP button.
+  big STOP button. Three looks of the same page: a dark dev-tool dashboard (default), a Mac-style app window and a
+  phone-first view (`TALLYMAN_UI=studio|mac|ios`).
 - **Kill switch:** CLI, the STOP button, or just drop a file named STOP into the inbox (works from a phone).
   If it is in the middle of writing a statement, the write is rolled back: the ledger is exactly as before.
 - **Audit trail:** every event is logged in a tamper-evident chain (each line has the hash of the previous one),
@@ -68,7 +69,7 @@ mistakes, which is exactly why the design never trusts it: every reading it prop
   5 pass / 14 partial / 1 fail; after generic fixes, run 2 scored **14 pass / 6 partial / 0 fail**, all four
   Life Admin traps pass, and no safety invariant ever failed (nothing deleted, sent, leaked or imported unproven).
 - Our own 20-file Trap Pack: all safety invariants hold.
-- 73 automated tests.
+- 74 automated tests.
 
 ## Likely judge questions and good answers
 

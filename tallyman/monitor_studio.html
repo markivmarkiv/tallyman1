@@ -1136,6 +1136,8 @@ function showStopped(reason) {
   const first = !S.stopped;
   S.stopped = true; S.reason = reason || S.reason || "stopped";
   $("#banner").classList.add("on");
+  // the banner shrinks the log; keep the newest events (the cancelled call, the kill) in view
+  S.stick = true; S.unseen = 0; needScroll = true; $("#newpill").classList.remove("on");
   setText("#banner-reason", S.reason);
   setStatus("stopped", "Kill switch engaged");
   const b = $("#stop"); b.disabled = true; setText("#stop-label", "Stopped");

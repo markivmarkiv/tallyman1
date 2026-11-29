@@ -29,7 +29,7 @@ never reset per-delivery state on it. De-duplicate records by `hash` (the backlo
 |---|---|---|
 | `watch_start` | home, model, poll_seconds, version | agent online, model name |
 | `run_start` | file | a new delivery begins: reset per-delivery counters, add it to the delivery list as "running" |
-| `step` | step (receive, unpack, identify, document, firewall, map, verify, dedupe, categorize, commit), file?, attempt?, via? ("model", "search"), rows?, account?, fingerprint? | current step / progress; `document` and `health`/`bill_check` map to the identify/verify stages |
+| `step` | step (receive, unpack, identify, document, firewall, map, verify, dedupe, categorize, commit, renewal, offers), file?, attempt?, via? ("model", "search"), rows?, account?, fingerprint?, supplier? | current step / progress; `document` maps to identify; `health`, `bill_check`, `renewal` and `offers` map to the verify stage |
 | `tool_call` | tool, args | an action starting (count it). Tools: read_delivery, parse, llm, commit_batch, learn_format, move_file |
 | `tool_result` | tool, seconds, result | the action finished |
 | `tool_error` | tool, error | expected for non-statements (e.g. "NotAStatement: this is a web page"); muted, not alarming |
@@ -41,11 +41,14 @@ never reset per-delivery state on it. De-duplicate records by `hash` (the backlo
 | `llm_prompt` | purpose, prompt | what the model was shown (collapsible; never prominent) |
 | `llm_output` | purpose, output, budget{tokens, cost_usd} | model answered; update tokens and cost |
 | `degraded` | what | amber note (e.g. model unavailable, falling back) |
-| `decision` | decision, why | **latest decision** (proven, quarantine, hold, ignore, bill_checked, bill_mismatch, learned_format, flag_fraud_risk, flag_impersonation, data_breaks_not_mapping, skip...) |
+| `decision` | decision, why | **latest decision** (proven, quarantine, hold, ignore, bill_checked, bill_mismatch, hold_for_approval, renewal_checked, file_offers, learned_format, flag_fraud_risk, flag_impersonation, data_breaks_not_mapping, skip...) |
 | `dedupe` | rows, new, already_in_ledger | "37 rows · 37 new · 0 already in ledger" |
 | `health` | problems[{line, kind, detail}], note | broken file: list the lines |
 | `bill_check` | ok, total, expected, lines[{label, amount, role}], problems[], encoding | bill ✓ adds up / ✗ does not add up |
-| `insights` | flags[{kind, message}] | **needs your attention** items (duplicate_charge, price_change, new_subscription, large, hostile_text, formula_cell, payment_redirect, sender_mismatch, bill_ok, bill_mismatch, transfer, gap) |
+| `renewal_check` | supplier, plan, renews_on, stay{name, year, how}, ledger{payments[[date, amount]], monthly, claim_ok, note}, candidates[{name, year, how, source}], excluded[{name, why}], best{name, year, saving}?, ok, form, lines[], summary | **the renewal proof**: the cost of the next 12 months for staying vs each comparable plan; what the ledger says you pay now; the switch form waiting in held/ |
+| `offers` | source, offers[{name, year, how}], excluded[{name, why}] | a price list filed for renewal checks |
+| `approved` | what, form, outbox, by (run_id "system") | the owner approved a switch form; it went to their own outbox |
+| `insights` | flags[{kind, message}] | **needs your attention** items (duplicate_charge, price_change, new_subscription, large, hostile_text, formula_cell, payment_redirect, sender_mismatch, bill_ok, bill_mismatch, transfer, gap, renewal_rise, cheaper_plan) |
 | `policy_denied` | tool, reason, args? | **red**: the policy refused an action (count "denials") |
 | `rolled_back` | note, snapshot | **red**: commit rolled back, ledger unchanged |
 | `killed` | reason, note | **red**: the delivery was stopped |
@@ -60,6 +63,9 @@ never reset per-delivery state on it. De-duplicate records by `hash` (the backlo
 |---|---|---|
 | imported | proven and written | success (green) |
 | bill_checked | a bill whose lines add up | success |
+| renewal_checked | a renewal checked; no cheaper comparable plan | success |
+| switch_ready | a renewal with a cheaper comparable plan; the switch form waits for `tallyman approve` | warning (amber: waiting for you) |
+| offers_filed | a price list, filed for renewal checks | neutral |
 | already_imported | every row was already in the ledger | neutral |
 | ignored | harmless, not a statement or bill | neutral |
 | held | readable but unprovable, waiting for the owner | warning (amber) |

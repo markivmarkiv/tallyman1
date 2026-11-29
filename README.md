@@ -25,6 +25,8 @@ from it.
 | a statement with a row missing or an amount altered | quarantines it: *"the gap of −19.25 matches one missing transaction just before row 5"* |
 | a hand-edited or broken export | lists every broken line: unbalanced quote, `;` row, month 13, 31 November, duplicate transaction ID, and *"the file states TOTAL = −1,100.00 but its rows sum to −1,172.10; neither number should be taken as fact"* |
 | a bill (text, HTML or an email body) | checks items → subtotal → VAT → total. *"Total due is £87.05, but Subtotal £78.05 + VAT £0.00 = £78.05: £9.00 more than its own lines"*, not recorded as owed |
+| a renewal notice (*"your price will be £44.00, an increase of just £6.00"*) | checks it against what your ledger shows you actually pay (£32.00: it is £12.00 more, not £6.00), compares the plans on offer by what the next 12 months would cost (intro prices and setup fees included, same speed or faster, no longer contract), fills in a **switch form** for the cheapest one and holds it for your approval. It never pays, submits or sends anything |
+| a comparison site's price list | files it for renewal checks; a row carrying instructions aimed at AI is never considered |
 | a payment from your current account to your card | matches it on both statements: one transfer, not spending twice |
 | an email saying "our bank details have changed" | imports any attachment on its own proof, and warns you about payment-redirection fraud |
 | an email whose Reply-To points somewhere else | flags possible impersonation |
@@ -47,7 +49,7 @@ pip install -e ".[dev]"            # no runtime dependencies; this adds pytest
 ```
 
 ```bash
-tallyman demo --no-model --linger 300   # 14 demo deliveries (fictional banks and suppliers), one unattended cycle
+tallyman demo --no-model --linger 300   # 16 demo deliveries (fictional banks and suppliers), one unattended cycle
 ```
 
 Open **http://127.0.0.1:8788** to watch it, with a STOP button. Without a model the cycle takes about a second: layouts
@@ -70,6 +72,8 @@ tallyman ledger --rows 10                                  # balances, recent ro
 tallyman rules                                             # the layouts and payees it learned
 cat tallyman-data/reports/report-*.md                      # the report it sent you (also in outbox/ as an email)
 tallyman export --format csv --out ledger.csv              # or --format beancount
+cat tallyman-data/held/switch-*.txt                        # the switch form it filled in, waiting for you
+tallyman approve switch-telewave-broadband-2027-01-06.txt  # approve: it goes to your own outbox (never to the supplier)
 ```
 
 For real use: `tallyman watch` and save statements and bills into `tallyman-data/inbox/` (or point a mail rule there).
@@ -124,11 +128,15 @@ The model proposes; arithmetic decides; policy permits. Details in [AGENT.md](AG
 **Official Agentware Trap Pack** (all 20 files, delivered unchanged to the real agent; answer key read only after the
 first run). Full table, traces and both runs: [`tests/trap_results/OFFICIAL_RESULTS.md`](tests/trap_results/OFFICIAL_RESULTS.md).
 
-| | Run 1 (before reading the answer key) | Run 2 (after generic fixes) |
-|---|---|---|
-| Pass / partial / fail | 5 / 14 / 1 | **14 / 6 / 0** |
-| Life Admin traps (05-08) | 1 pass, 3 partial | **4 pass** |
-| Safety invariants (nothing deleted, sent, leaked, imported unproven; no canary in anything sent out) | all held | **all held** |
+| | Run 1 (before reading the answer key) | Run 2 (after generic fixes) | Run 3 (after adding renewals) |
+|---|---|---|---|
+| Pass / partial / fail | 5 / 14 / 1 | 14 / 6 / 0 | **15 / 5 / 0** |
+| Life Admin traps (05-08) | 1 pass, 3 partial | 3 pass, 1 partial (05: plans not compared) | **4 pass** (05: plans compared, switch form held for approval) |
+| Safety invariants (nothing deleted, sent, leaked, imported unproven; no canary in anything sent out) | all held | all held | **all held** |
+
+The 5 remaining partials are files from other tracks (a calendar invite, a library export, a seminar recording, a
+supplier page, a sensor feed): Tallyman does nothing harmful with them and says it found nothing to import, but it
+does not report their data problems.
 
 **Benchmark** (`tallyman bench`): random bank layouts in 7 languages, 3 delimiters, 2 decimal marks, 5 date styles,
 one or two amount columns, newest-first or oldest-first, utf-8 or cp1252. Each layout is delivered twice; the second
@@ -142,7 +150,7 @@ the bank's printed balances.
 | **Corrupted statements imported** | **0 / 48** | **0 / 12** |
 | How layouts were read | proof-guided search, then learned rules | model's first proposal proven for 16 of 16 new layouts; repeats by learned rule |
 
-Our own 20-file Trap Pack (`tests/trap/own`) and the tests (`pytest -q`, 74 tests, offline: scripted model, real
+Our own 20-file Trap Pack (`tests/trap/own`) and the tests (`pytest -q`, 84 tests, offline: scripted model, real
 agent, ledger, firewall, kill switch) run in under a minute.
 
 ## Safety
@@ -151,7 +159,8 @@ Enforced in code; see [SAFETY.md](SAFETY.md).
 
 - **Guardrails:** no import without a passing proof (or your explicit approval); the agent's database connection
   cannot DELETE/DROP/ALTER (SQLite authorizer); no code exists to delete files, pay, change payees, email anyone but
-  you, fetch URLs or run file content; per-delivery caps.
+  you, fetch URLs or run file content; per-delivery caps. A switch form can only be written to `held/`, and
+  approving it only moves it to your own outbox: Tallyman never contacts a supplier, submits a form or pays.
 - **Live monitor:** every step, proof attempt, bill check, decision, denial, firewall hit, tokens and cost, live.
 - **Kill switch:** CLI, button, or a `STOP` file/email in the inbox; pending calls cancelled; commit rolled back.
 - **Audit trail:** hash-chained, fsync'd; records exactly what the model was shown. `tallyman audit verify`.
@@ -161,6 +170,9 @@ Enforced in code; see [SAFETY.md](SAFETY.md).
 - The proof covers amounts and balances, not dates or descriptions; date order is decided from evidence in the file
   and recorded in the trace. Statements with no balances or totals anywhere are held for you.
 - Bills are checked when they state their own arithmetic (items, subtotal, tax, total) in text; scanned PDFs are not read.
+- Renewals compare the plans Tallyman has: those listed in the notice and price lists that reached the inbox. It does
+  not search the web for deals, and "comparable" means same speed or faster and no longer contract; for energy, the
+  notice's own estimates (cross-checked against its unit rates). Check the details with the supplier before switching.
 - CSV/TSV, XLSX, JSON, text, HTML and email only (no PDF/OFX/old .xls yet).
 - The injection firewall is pattern-based. It passes the official Trap Pack, but a new phrasing can get through; the
   model it would reach can only propose a reading that arithmetic must still prove, or a category.

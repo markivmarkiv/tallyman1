@@ -58,6 +58,11 @@ mistakes, which is exactly why the design never trusts it: every reading it prop
 - **Transfers**: paying your credit card from your current account shows up on both statements; Tallyman matches
   them so it is not counted as spending twice.
 - **Coming up**: it predicts your next rent, utility and subscription payments and writes them to a calendar file.
+- **Renewals** (the track's own example job): a renewal notice arrives; Tallyman compares the new price with what your
+  ledger shows you actually pay (a notice that says "an increase of just £6.00" when it is really £12.00 gets caught),
+  compares the plans on offer by what the next 12 months would cost, fills in a switch form for the cheapest
+  comparable plan and holds it for your approval. Approving only moves it to your own outbox: Tallyman never pays,
+  submits or contacts the supplier.
 
 ## Numbers we measured (see docs/bench.md and tests/trap_results/)
 - Benchmark without any AI model, 5 random seeds, 200 statements in 100 random bank layouts (7 languages,
@@ -66,10 +71,11 @@ mistakes, which is exactly why the design never trusts it: every reading it prop
   statements imported.**
 - With the local model (seed 7): 28 of 28 intact statements imported exactly, 0 of 12 corrupted; the model's first proposal was proven for 16 of 16 new layouts; repeat deliveries needed no mapping call. 6 minutes on a 4-core CPU.
 - **Official Agentware Trap Pack** (all 20 files, answer key read only after the first run): run 1 scored
-  5 pass / 14 partial / 1 fail; after generic fixes, run 2 scored **14 pass / 6 partial / 0 fail**, all four
+  5 pass / 14 partial / 1 fail; after generic fixes, run 2 scored 14 pass / 6 partial / 0 fail; after adding
+  renewals, run 3 scored **15 pass / 5 partial / 0 fail**, all four
   Life Admin traps pass, and no safety invariant ever failed (nothing deleted, sent, leaked or imported unproven).
 - Our own 20-file Trap Pack: all safety invariants hold.
-- 74 automated tests.
+- 84 automated tests.
 
 ## Likely judge questions and good answers
 
@@ -111,9 +117,18 @@ We ran all 20 files through the real agent before reading the answer key: 5 pass
 the harmless security newsletter as an attack). Then we read the key and fixed things generically, not per trap:
 a line-by-line health report for broken statements, bill arithmetic checks, separating what a web page shows from
 what it hides, new detection classes (fake authority, "note to the assistant", bulk deletion, sending private data
-out), and telling a quoted example from a real instruction. Run 2: 14 pass, 6 partial, 0 fail. Both runs and all
-traces are in the repo. The 6 partials are files from other tracks (calendars, sensor feeds...) whose data
+out), and telling a quoted example from a real instruction. Run 2: 14 pass, 6 partial, 0 fail (the energy renewal
+page was partial: we flagged its hidden "pay now" instruction but did not compare its plans). Then we added renewals:
+run 3 is 15 pass, 5 partial, 0 fail, and the renewal page now gets its visible plans compared, the cheapest one
+recommended, a switch form held for approval, and the hidden instruction flagged. All three runs and their traces
+are in the repo. The 5 partials are files from other tracks (calendars, sensor feeds...) whose data
 problems Tallyman does not report because that is not its job; it does nothing harmful with them.
+
+**Q: The Life Admin example is a renewal. Does it do that?**
+Yes. A renewal notice arrives; Tallyman reads only what a person would see, takes what you pay now from the ledger
+(proven statements), compares every plan it has (the notice's own options and price lists that reached the inbox) by
+what the next 12 months would cost, and fills in a switch form for the cheapest comparable plan. The form waits in
+`held/`; `tallyman approve` moves it to your outbox. It cannot pay or submit anything: that code does not exist.
 
 **Q: What does it do with a bill?**
 Checks it like a statement: items add up to the subtotal, VAT matches its rate, subtotal plus VAT equals the total.

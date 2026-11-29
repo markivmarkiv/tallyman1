@@ -552,7 +552,11 @@ function add(rec) {
   const k = rec.kind, d = rec.data || {}, ts = rec.ts || Date.now() / 1000;
   const sys = !rec.run_id || rec.run_id === "system";
   let r = null;
-  if (!sys) { r = getRun(rec.run_id, ts); r.last = Math.max(r.last, ts); r.wall = Date.now(); S.cur = r.id; }
+  if (!sys) {
+    r = getRun(rec.run_id, ts);
+    if (ts - r.last < 3600) r.last = Math.max(r.last, ts);  // a replayed stop is stamped "now": not part of the delivery's time
+    r.wall = Date.now(); S.cur = r.id;
+  }
   switch (k) {
     case "watch_start":
       S.model = d.model || null;
@@ -735,7 +739,7 @@ function renderLive() {
       if (S.stopped) {
         tone = "red"; kicker = "Stopped"; time = fmtEl(elapsed(r));
         step = `<span class="lg" style="--c:#FF453A">${ic("stop")}</span><span>Stopped · nothing committed</span>`;
-        meta = "The pending call was cancelled. The file stays in the inbox until you resume.";
+        meta = "Pending calls are cancelled and nothing is written. The file stays in the inbox until you resume.";
       } else {
         tone = "blue"; kicker = "Now reading"; time = fmtEl(elapsed(r));
         step = `${SPIN}<span>${esc(stepLabel(r))}</span>`;

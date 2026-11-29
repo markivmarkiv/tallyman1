@@ -18,7 +18,7 @@
     --label: #000000; --label2: rgba(60,60,67,.6); --label3: rgba(60,60,67,.3); --sep: rgba(60,60,67,.29);
     --blue: #007AFF; --red: #FF3B30; --green: #34C759; --orange: #FF9500; --yellow: #FFCC00;
     --purple: #AF52DE; --indigo: #5856D6; --teal: #30B0C7; --pink: #FF2D55; --gray: #8E8E93;
-    --bar: rgba(249,249,249,.8);
+    --bar: rgba(249,249,249,.96);
     --wall: radial-gradient(1100px 700px at 12% 18%, #dce7ff 0%, transparent 60%),
             radial-gradient(900px 640px at 88% 86%, #dcf7e4 0%, transparent 58%),
             radial-gradient(760px 520px at 78% 6%, #fbe3ee 0%, transparent 55%), #ECEEF3;
@@ -30,7 +30,7 @@
       --label: #FFFFFF; --label2: rgba(235,235,245,.6); --label3: rgba(235,235,245,.3); --sep: rgba(84,84,88,.6);
       --blue: #0A84FF; --red: #FF453A; --green: #30D158; --orange: #FF9F0A; --yellow: #FFD60A;
       --purple: #BF5AF2; --indigo: #5E5CE6; --teal: #40C8E0; --pink: #FF375F; --gray: #8E8E93;
-      --bar: rgba(22,22,24,.78);
+      --bar: rgba(22,22,24,.95);
       --wall: radial-gradient(1100px 700px at 12% 18%, #14223f 0%, transparent 60%),
               radial-gradient(900px 640px at 88% 86%, #0d2a1c 0%, transparent 58%),
               radial-gradient(760px 520px at 78% 6%, #2b1230 0%, transparent 55%), #050507;
@@ -44,6 +44,7 @@
   button { font: inherit; color: inherit; letter-spacing: inherit; }
   code { font-family: var(--mono); font-size: .86em; }
   [hidden] { display: none !important; }
+  .nw { white-space: nowrap; }
   .ic { width: 1em; height: 1em; flex: none; }
 
   /* ---- the device: full screen on a phone, a floating screen on a laptop ---- */
@@ -223,7 +224,7 @@
 
   /* ---- bottom toolbar with the Stop button ---- */
   .toolbar { position: sticky; bottom: 0; z-index: 6; padding: 10px 16px calc(9px + env(safe-area-inset-bottom));
-             background: var(--bar); -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px);
+             background: var(--bar); -webkit-backdrop-filter: saturate(180%) blur(28px); backdrop-filter: saturate(180%) blur(28px);
              border-top: .5px solid var(--sep); }
   #stop { width: 100%; height: 50px; border: 0; border-radius: 25px; background: var(--red); color: #fff; font-size: 17px; font-weight: 600;
           display: flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer;
@@ -329,7 +330,7 @@
 
     <div class="banner" id="banner" role="alert" hidden>
       <div class="b-ic" id="bannerIcon"></div>
-      <div><b>Stopped</b><p>Kill switch engaged: <span id="bannerReason">stopped</span>. Nothing was committed. Run <code>tallyman resume</code> to re-arm.</p></div>
+      <div><b>Stopped</b><p>Kill switch engaged: <span id="bannerReason">stopped</span>. Nothing was committed. Run <code>tallyman resume</code> to <span class="nw">re-arm</span>.</p></div>
     </div>
 
     <section class="live" id="live" data-tone="idle" aria-label="Delivery in progress">
@@ -937,7 +938,7 @@ function toast(title, msg, icon, tone) {
   toastTimer = setTimeout(() => t.classList.remove("show"), 3600);
 }
 function showAlert() {
-  $("alertMsg").innerHTML = `${esc(S.reason || "stopped")}. Pending calls were cancelled and nothing was committed. Run <code>tallyman resume</code> to re-arm.`;
+  $("alertMsg").innerHTML = `${esc(S.reason || "stopped")}. Pending calls were cancelled and nothing was committed. Run <code>tallyman resume</code> to <span class="nw">re-arm</span>.`;
   $("alert").hidden = false;
   setTimeout(() => $("alertOk").focus(), 50);
 }

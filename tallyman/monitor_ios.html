@@ -1,0 +1,1000 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#F2F2F7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+<title>Tallyman · live monitor</title>
+<style>
+  /* Tallyman "ios" theme: an original phone-first design in the style of a native iPhone app.
+     One self-contained file: no external fonts, scripts or images. */
+  :root {
+    --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Inter, system-ui, sans-serif;
+    --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Helvetica Neue", "Inter Display", Inter, system-ui, sans-serif;
+    --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, "JetBrains Mono", Consolas, monospace;
+    --bg: #F2F2F7; --cell: #FFFFFF; --cell2: #F2F2F7; --fill: rgba(120,120,128,.12); --fill2: rgba(120,120,128,.2);
+    --label: #000000; --label2: rgba(60,60,67,.6); --label3: rgba(60,60,67,.3); --sep: rgba(60,60,67,.29);
+    --blue: #007AFF; --red: #FF3B30; --green: #34C759; --orange: #FF9500; --yellow: #FFCC00;
+    --purple: #AF52DE; --indigo: #5856D6; --teal: #30B0C7; --pink: #FF2D55; --gray: #8E8E93;
+    --bar: rgba(249,249,249,.96);
+    --wall: radial-gradient(1100px 700px at 12% 18%, #dce7ff 0%, transparent 60%),
+            radial-gradient(900px 640px at 88% 86%, #dcf7e4 0%, transparent 58%),
+            radial-gradient(760px 520px at 78% 6%, #fbe3ee 0%, transparent 55%), #ECEEF3;
+    --device-shadow: 0 0 0 .5px rgba(0,0,0,.08), 0 40px 90px rgba(28,35,60,.22), 0 12px 30px rgba(28,35,60,.12);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #000000; --cell: #1C1C1E; --cell2: #2C2C2E; --fill: rgba(118,118,128,.24); --fill2: rgba(118,118,128,.32);
+      --label: #FFFFFF; --label2: rgba(235,235,245,.6); --label3: rgba(235,235,245,.3); --sep: rgba(84,84,88,.6);
+      --blue: #0A84FF; --red: #FF453A; --green: #30D158; --orange: #FF9F0A; --yellow: #FFD60A;
+      --purple: #BF5AF2; --indigo: #5E5CE6; --teal: #40C8E0; --pink: #FF375F; --gray: #8E8E93;
+      --bar: rgba(22,22,24,.95);
+      --wall: radial-gradient(1100px 700px at 12% 18%, #14223f 0%, transparent 60%),
+              radial-gradient(900px 640px at 88% 86%, #0d2a1c 0%, transparent 58%),
+              radial-gradient(760px 520px at 78% 6%, #2b1230 0%, transparent 55%), #050507;
+      --device-shadow: 0 0 0 1px rgba(255,255,255,.09), 0 40px 90px rgba(0,0,0,.6), 0 12px 30px rgba(0,0,0,.4);
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--label); font: 17px/1.3 var(--font); letter-spacing: -.01em;
+         -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent; overflow: hidden; }
+  button { font: inherit; color: inherit; letter-spacing: inherit; }
+  code { font-family: var(--mono); font-size: .86em; }
+  [hidden] { display: none !important; }
+  .nw { white-space: nowrap; }
+  .ic { width: 1em; height: 1em; flex: none; }
+
+  /* ---- the device: full screen on a phone, a floating screen on a laptop ---- */
+  .device { position: relative; height: 100vh; height: 100dvh; background: var(--bg); overflow: hidden; }
+  .screen { position: absolute; inset: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain;
+            scrollbar-width: none; padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
+  .screen::-webkit-scrollbar { display: none; }
+
+  /* ---- navigation bar with a large title that collapses on scroll ---- */
+  .nav { position: sticky; top: 0; z-index: 5; padding-top: env(safe-area-inset-top); border-bottom: .5px solid transparent;
+         transition: background-color .2s, border-color .2s; }
+  .nav.scrolled { background: var(--bar); -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px);
+                  border-bottom-color: var(--sep); }
+  .nav-inner { height: 44px; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; padding: 0 16px; }
+  .nav-left { justify-self: start; display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--label2);
+              opacity: 0; transition: opacity .2s; }
+  .nav-title { font-weight: 600; font-size: 17px; opacity: 0; transform: translateY(6px); transition: opacity .2s, transform .2s; }
+  .nav.scrolled .nav-title, .nav.scrolled .nav-left { opacity: 1; transform: none; }
+  .nav-btn { justify-self: end; background: none; border: 0; color: var(--blue); font-size: 17px; min-height: 44px; padding: 0 0 0 12px; cursor: pointer; }
+
+  .hero { padding: 0 16px 14px; }
+  .hero-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .large-title { margin: 0; font: 700 34px/1.12 var(--font-display); letter-spacing: -.022em; }
+  .app-icon { width: 38px; height: 38px; border-radius: 10px; flex: none; display: grid; place-items: center; color: #fff;
+              background: linear-gradient(155deg, #45D483 0%, #1FA35B 48%, #0F7D68 100%);
+              box-shadow: 0 1px 3px rgba(0,0,0,.14), inset 0 0 0 .5px rgba(255,255,255,.28); font-size: 24px; }
+  .status { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 15px; font-weight: 600; }
+  .status-sub { margin-top: 3px; font-size: 13px; color: var(--label2); }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--gray); position: relative; flex: none; }
+  .armed .dot { background: var(--green); }
+  .armed .dot::after { content: ""; position: absolute; inset: -4px; border-radius: 50%; border: 2px solid var(--green); opacity: 0;
+                       animation: ping 2.2s ease-out infinite; }
+  .stopped .dot { background: var(--red); border-radius: 2px; }
+  .stopped .st-text { color: var(--red); }
+  @keyframes ping { 0% { transform: scale(.5); opacity: .7; } 100% { transform: scale(1.7); opacity: 0; } }
+
+  /* ---- kill-switch banner ---- */
+  .banner { margin: 0 16px 14px; background: var(--red); color: #fff; border-radius: 16px; padding: 12px 14px; display: flex; gap: 12px;
+            align-items: flex-start; box-shadow: 0 8px 24px color-mix(in srgb, var(--red) 30%, transparent); }
+  .banner .b-ic { width: 30px; height: 30px; border-radius: 50%; background: rgba(255,255,255,.22); display: grid; place-items: center;
+                  flex: none; font-size: 18px; }
+  .banner b { display: block; font-size: 17px; font-weight: 600; }
+  .banner p { margin: 2px 0 0; font-size: 15px; line-height: 1.34; }
+  .banner code { background: rgba(255,255,255,.22); padding: 1px 6px; border-radius: 6px; }
+
+  /* ---- live activity card ---- */
+  .live { margin: 0 16px 12px; border-radius: 22px; padding: 14px 16px 15px; color: #fff; position: relative; overflow: hidden;
+          background: linear-gradient(150deg, #222a3a 0%, #151a25 58%, #0e1118 100%);
+          box-shadow: 0 12px 30px rgba(15,20,35,.2), inset 0 0 0 .5px rgba(255,255,255,.1); --glow: rgba(10,132,255,.42); }
+  .live::before { content: ""; position: absolute; width: 260px; height: 260px; right: -90px; top: -120px; pointer-events: none;
+                  background: radial-gradient(closest-side, var(--glow), transparent); transition: background .4s; }
+  .live[data-tone="green"] { --glow: rgba(48,209,88,.36); } .live[data-tone="orange"] { --glow: rgba(255,159,10,.4); }
+  .live[data-tone="red"] { --glow: rgba(255,69,58,.5); } .live[data-tone="gray"], .live[data-tone="idle"] { --glow: rgba(142,142,147,.28); }
+  @media (prefers-color-scheme: dark) { .live { box-shadow: inset 0 0 0 .5px rgba(255,255,255,.14); } }
+  .live > * { position: relative; }
+  .live-top { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; letter-spacing: .06em;
+              text-transform: uppercase; color: rgba(255,255,255,.62); }
+  .mini-icon { width: 20px; height: 20px; border-radius: 6px; display: grid; place-items: center; font-size: 13px; color: #fff;
+               background: linear-gradient(155deg, #45D483 0%, #1FA35B 48%, #0F7D68 100%); }
+  .live-time { margin-left: auto; font-size: 15px; letter-spacing: 0; text-transform: none; color: rgba(255,255,255,.88);
+               font-variant-numeric: tabular-nums; font-weight: 600; }
+  .live-file { margin-top: 10px; font-size: 20px; font-weight: 700; letter-spacing: -.015em; white-space: nowrap; overflow: hidden;
+               text-overflow: ellipsis; }
+  .seg { display: flex; gap: 4px; margin: 12px 0 11px; }
+  .seg i { flex: 1; height: 6px; border-radius: 3px; background: rgba(255,255,255,.17); transition: background-color .25s; }
+  .seg i.done { background: #0A84FF; }
+  .seg i.now { background: #0A84FF; animation: pulse .9s ease-in-out infinite alternate; }
+  .seg i.ok { background: #30D158; } .seg i.warn { background: #FF9F0A; } .seg i.fail { background: #FF453A; }
+  .seg i.skip { background: rgba(255,255,255,.07); }
+  @keyframes pulse { from { opacity: .4; } to { opacity: 1; } }
+  .live-step { display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 600; min-height: 22px; }
+  .live-step .lg { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; flex: none; font-size: 13px;
+                   background: var(--c); color: #fff; }
+  .live-step .spin { width: 18px; height: 18px; color: rgba(255,255,255,.85); }
+  .live-step span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .live-meta { margin-top: 5px; font-size: 13px; line-height: 1.36; color: rgba(255,255,255,.64); display: -webkit-box;
+               -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+
+  /* ---- metric tiles ---- */
+  .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 0 16px 24px; }
+  .tile { background: var(--cell); border-radius: 16px; padding: 11px 13px 12px; min-height: 92px; display: flex; flex-direction: column; min-width: 0; }
+  .tile-head { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; color: var(--label2); white-space: nowrap; }
+  .tile-ic { width: 22px; height: 22px; border-radius: 6px; background: var(--c); color: #fff; display: grid; place-items: center;
+             font-size: 14px; flex: none; }
+  .tile-num { margin-top: auto; padding-top: 8px; font: 700 28px/1.05 var(--font-display); font-variant-numeric: tabular-nums;
+              letter-spacing: -.02em; white-space: nowrap; }
+  .tile-cap { margin-top: 3px; font-size: 12px; color: var(--label2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tile.split { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+  .tile.split > div { display: flex; flex-direction: column; min-width: 0; }
+  .tile.split > div + div { border-left: .5px solid var(--sep); padding-left: 10px; }
+  .tile.split .tile-head { gap: 5px; }
+  .tile.split .tile-ic { width: 18px; height: 18px; border-radius: 5px; font-size: 12px; }
+  .num-warn { color: var(--orange); } .num-bad { color: var(--red); }
+
+  /* ---- inset grouped lists ---- */
+  .group { margin: 0 16px 26px; }
+  .group-head { display: flex; align-items: center; justify-content: space-between; padding: 0 4px 6px; min-height: 30px; }
+  .group-head h2 { margin: 0; font: 700 22px/1.2 var(--font-display); letter-spacing: -.016em; display: flex; align-items: center; }
+  .more { background: none; border: 0; color: var(--blue); font-size: 17px; min-height: 44px; padding: 0 0 0 12px; cursor: pointer; }
+  .badge { min-width: 22px; height: 22px; padding: 0 7px; border-radius: 11px; background: var(--orange); color: #fff; font: 700 13px/22px var(--font);
+           text-align: center; margin-left: 8px; letter-spacing: 0; }
+  .list { background: var(--cell); border-radius: 12px; overflow: hidden; }
+  .foot { padding: 7px 16px 0; font-size: 13px; color: var(--label2); line-height: 1.36; }
+  .cell { display: flex; align-items: stretch; padding-left: 16px; min-height: 44px; position: relative; }
+  .cell.tap { cursor: pointer; }
+  .cell.tap:active { background: var(--fill); }
+  .cell:focus-visible, .ev:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+  .cell-ic { flex: none; width: 30px; height: 30px; border-radius: 8px; background: var(--c, var(--gray)); color: #fff; display: grid;
+             place-items: center; margin: 8px 12px 8px 0; align-self: center; font-size: 18px; }
+  .cell-ic.round { border-radius: 50%; }
+  .cell-ic.busy { background: var(--fill); color: var(--label2); }
+  .cell-ic .spin { width: 18px; height: 18px; }
+  .cell-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 10px 16px 10px 0; border-top: .5px solid var(--sep); }
+  .cell:first-child .cell-main { border-top: 0; }
+  .cell-text { flex: 1; min-width: 0; }
+  .cell-title { font-size: 17px; line-height: 1.26; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cell-title.strong { font-weight: 600; }
+  .cell-sub { margin-top: 2px; font-size: 15px; line-height: 1.3; color: var(--label2); display: -webkit-box; -webkit-line-clamp: 2;
+              -webkit-box-orient: vertical; overflow: hidden; word-break: break-word; }
+  .cell.open .cell-sub { display: block; -webkit-line-clamp: unset; }
+  .cell-sub b { font-weight: 600; }
+  .cell-acc { flex: none; display: flex; align-items: center; gap: 4px; font-size: 15px; color: var(--label2); font-variant-numeric: tabular-nums;
+              align-self: flex-start; padding-top: 1px; }
+  .chev { width: 13px; height: 13px; color: var(--label3); transition: transform .2s; }
+  .cell.open .chev { transform: rotate(90deg); }
+  .list.collapsed > .cell:nth-child(n+6) { display: none; }
+  .eyebrow .f { text-transform: none; letter-spacing: 0; font-weight: 500; }
+  .eyebrow { font-size: 12px; font-weight: 600; letter-spacing: .03em; text-transform: uppercase; color: var(--label2); margin-bottom: 2px;
+             white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cell.tall .cell-ic { align-self: flex-start; margin-top: 12px; }
+  .cell.tall .cell-main { align-items: flex-start; padding-top: 11px; padding-bottom: 12px; }
+  .eq { margin: 8px 0 0; padding: 8px 10px; border-radius: 9px; background: var(--cell2); font: 500 13.5px/1.42 var(--mono); letter-spacing: 0;
+        word-break: break-word; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .chips span { font-size: 12px; font-weight: 500; padding: 3px 8px; border-radius: 999px; background: var(--fill); color: var(--label2); }
+  .receipt { margin-top: 8px; padding: 6px 10px; border-radius: 9px; background: var(--cell2); font-size: 14px; }
+  .rl { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; font-variant-numeric: tabular-nums; }
+  .rl span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--label2); }
+  .rl.subtotal, .rl.tax { border-top: .5px solid var(--sep); }
+  .rl.total { border-top: .5px solid var(--sep); font-weight: 700; }
+  .rl.total span:first-child { color: var(--label); }
+  .rl.bad span:last-child { color: var(--orange); }
+  .rl.expect span { color: var(--green) !important; font-weight: 600; }
+  .problem { margin-top: 8px; font-size: 14px; line-height: 1.36; color: var(--orange); }
+  .lines { margin: 8px 0 0; padding: 0; list-style: none; font-size: 14px; line-height: 1.36; color: var(--label2); }
+  .lines li { padding: 5px 0; border-top: .5px solid var(--sep); }
+  .lines li:first-child { border-top: 0; }
+  .lines b { color: var(--orange); font-weight: 600; margin-right: 4px; }
+  .details { display: none; margin-top: 8px; font-size: 14px; }
+  .cell.open .details { display: block; }
+  .kv { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; border-top: .5px solid var(--sep); color: var(--label2); }
+  .kv b { color: var(--label); font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
+  .empty { padding: 14px 16px; font-size: 15px; color: var(--label2); line-height: 1.36; }
+  .empty b { display: block; color: var(--label); font-size: 17px; font-weight: 600; margin-bottom: 2px; }
+
+  /* ---- activity (the live audit trail) ---- */
+  .ev { display: flex; gap: 10px; align-items: flex-start; padding: 9px 16px; position: relative; font-size: 15px; line-height: 1.32; }
+  .ev + .ev::before { content: ""; position: absolute; left: 16px; right: 0; top: 0; border-top: .5px solid var(--sep); }
+  .ev .tag { flex: none; width: 74px; text-align: center; font-size: 11px; font-weight: 700; letter-spacing: .03em; text-transform: uppercase;
+             color: var(--c); background: color-mix(in srgb, var(--c) 14%, transparent); border-radius: 6px; padding: 3px 4px; margin-top: 1px;
+             white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ev .txt { flex: 1; min-width: 0; word-break: break-word; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .ev .tm { flex: none; font-size: 12px; color: var(--label3); font-variant-numeric: tabular-nums; margin-top: 2px; }
+  .ev.quiet { font-size: 13px; color: var(--label2); padding-top: 6px; padding-bottom: 6px; }
+  .ev.quiet .tag { --c: var(--gray) !important; opacity: .75; }
+  .ev.hot { background: color-mix(in srgb, var(--red) 11%, transparent); }
+  .ev.hot .txt { color: var(--red); font-weight: 600; }
+  .ev.warn { background: color-mix(in srgb, var(--orange) 9%, transparent); }
+  .ev.tap { cursor: pointer; }
+  .ev .evb { flex: 1; min-width: 0; }
+  .ev pre { display: none; }
+  .ev.open .txt { -webkit-line-clamp: unset; display: block; }
+  .ev.open pre { display: block; margin: 8px 0 2px; padding: 8px 10px; border-radius: 9px; background: var(--cell2); color: var(--label);
+                 font: 12px/1.45 var(--mono); white-space: pre-wrap; word-break: break-word; max-height: 260px; overflow: auto; }
+  #actList.collapsed > .ev:nth-child(n+9) { display: none; }
+  .legal { margin: 0 32px 18px; text-align: center; font-size: 13px; line-height: 1.4; color: var(--label2); }
+
+  /* ---- bottom toolbar with the Stop button ---- */
+  .toolbar { position: sticky; bottom: 0; z-index: 6; padding: 10px 16px calc(9px + env(safe-area-inset-bottom));
+             background: var(--bar); -webkit-backdrop-filter: saturate(180%) blur(28px); backdrop-filter: saturate(180%) blur(28px);
+             border-top: .5px solid var(--sep); }
+  #stop { width: 100%; height: 50px; border: 0; border-radius: 25px; background: var(--red); color: #fff; font-size: 17px; font-weight: 600;
+          display: flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer;
+          box-shadow: 0 6px 16px color-mix(in srgb, var(--red) 32%, transparent); transition: transform .12s, filter .12s, background-color .2s; }
+  #stop:hover { filter: brightness(1.04); }
+  #stop:active { transform: scale(.98); filter: brightness(.9); }
+  #stop:disabled { background: var(--fill2); color: var(--label2); box-shadow: none; cursor: default; transform: none; filter: none; }
+  #stopIcon { display: grid; place-items: center; font-size: 22px; }
+  #stop:focus-visible { outline: 3px solid color-mix(in srgb, var(--red) 45%, transparent); outline-offset: 2px; }
+  .toolbar-note { text-align: center; font-size: 12px; color: var(--label2); margin-top: 6px; }
+
+  /* ---- alert and notification banner ---- */
+  .alert-layer { position: absolute; inset: 0; z-index: 20; display: grid; place-items: center; background: rgba(0,0,0,.34); animation: fade .2s ease; }
+  .alert { width: min(290px, calc(100% - 64px)); border-radius: 16px; overflow: hidden; text-align: center; background: rgba(242,242,247,.88);
+           -webkit-backdrop-filter: blur(30px) saturate(180%); backdrop-filter: blur(30px) saturate(180%); animation: pop .28s cubic-bezier(.2,.9,.3,1.15); }
+  @media (prefers-color-scheme: dark) { .alert { background: rgba(44,44,46,.9); } }
+  .alert-body { padding: 20px 16px 16px; }
+  .alert-ic { width: 44px; height: 44px; margin: 0 auto 8px; border-radius: 50%; display: grid; place-items: center; background: var(--red);
+              color: #fff; font-size: 24px; }
+  .alert h3 { margin: 0 0 4px; font-size: 17px; font-weight: 600; }
+  .alert p { margin: 0; font-size: 13px; line-height: 1.4; }
+  .alert code { background: var(--fill); padding: 1px 5px; border-radius: 5px; }
+  .alert-btn { display: block; width: 100%; height: 44px; border: 0; border-top: .5px solid var(--sep); background: none; color: var(--blue);
+               font-size: 17px; font-weight: 600; cursor: pointer; }
+  .alert-btn:active { background: var(--fill); }
+  @keyframes pop { from { transform: scale(1.14); opacity: 0; } to { transform: none; opacity: 1; } }
+  @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+  .toast { position: absolute; left: 10px; right: 10px; top: calc(8px + env(safe-area-inset-top)); z-index: 15; border-radius: 22px; padding: 11px 14px;
+           background: var(--bar); -webkit-backdrop-filter: blur(30px) saturate(180%); backdrop-filter: blur(30px) saturate(180%);
+           box-shadow: 0 10px 34px rgba(0,0,0,.2), inset 0 0 0 .5px var(--sep); display: flex; gap: 11px; align-items: center;
+           transform: translateY(-150%); transition: transform .45s cubic-bezier(.2,.9,.25,1); pointer-events: none; }
+  .toast.show { transform: none; }
+  .t-ic { width: 34px; height: 34px; border-radius: 9px; background: var(--c); color: #fff; display: grid; place-items: center; flex: none; font-size: 19px; }
+  .t-txt { flex: 1; min-width: 0; font-size: 15px; line-height: 1.3; }
+  .t-txt b { display: block; font-weight: 600; }
+  .t-txt span { color: var(--label2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .t-now { align-self: flex-start; font-size: 13px; color: var(--label2); }
+  .spin { animation: spin .85s steps(8) infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* ---- laptop and desktop: a floating phone-width screen on a soft background ---- */
+  .side { display: none; }
+  @media (min-width: 600px) {
+    body { display: flex; align-items: center; justify-content: center; gap: 64px; background: var(--wall); }
+    .device { width: 402px; height: min(874px, calc(100vh - 48px)); border-radius: 46px; box-shadow: var(--device-shadow); flex: none; }
+  }
+  @media (min-width: 1100px) {
+    .side { display: block; width: 300px; flex: none; }
+  }
+  .s-icon { width: 76px; height: 76px; border-radius: 18px; display: grid; place-items: center; color: #fff; font-size: 48px;
+            background: linear-gradient(155deg, #45D483 0%, #1FA35B 48%, #0F7D68 100%);
+            box-shadow: 0 10px 26px rgba(16,120,80,.28), inset 0 0 0 .5px rgba(255,255,255,.3); }
+  .side h1 { margin: 20px 0 6px; font: 700 40px/1.05 var(--font-display); letter-spacing: -.028em; }
+  .s-sub { margin: 0 0 18px; font-size: 17px; line-height: 1.38; color: var(--label2); }
+  .s-status { display: inline-flex; align-items: center; gap: 8px; padding: 8px 13px; border-radius: 999px; background: var(--cell);
+              font-size: 15px; font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.06); }
+  .s-card { margin-top: 18px; border-radius: 18px; padding: 4px 16px; background: color-mix(in srgb, var(--cell) 78%, transparent);
+            -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); box-shadow: 0 1px 2px rgba(0,0,0,.05); }
+  .s-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; font-size: 15px; }
+  .s-row + .s-row { border-top: .5px solid var(--sep); }
+  .s-row span { display: flex; align-items: center; gap: 8px; }
+  .s-row i { width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
+  .s-row b { font-variant-numeric: tabular-nums; }
+  .s-foot { margin-top: 16px; font-size: 13px; line-height: 1.5; color: var(--label2); }
+  .s-themes { margin-top: 10px; font-size: 13px; color: var(--label2); }
+  .s-themes a { color: var(--blue); text-decoration: none; margin-right: 10px; }
+  .s-themes a.cur { color: var(--label); font-weight: 600; }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: .001s !important; animation-iteration-count: 1 !important; transition-duration: .001s !important; }
+  }
+</style>
+</head>
+<body>
+<aside class="side" id="side" aria-label="Summary">
+  <div class="s-icon" id="sIcon"></div>
+  <h1>Tallyman</h1>
+  <p class="s-sub">Live monitor for unattended statement and bill intake. Every import is proven to the cent first.</p>
+  <div class="s-status" id="sideStatus" data-base="s-status"><span class="dot"></span><span class="st-text" id="sideStatusText">Connecting…</span></div>
+  <div class="s-card" id="sideCard"></div>
+  <p class="s-foot">Same address on your phone gives you this screen, with the Stop button always in reach.</p>
+  <div class="s-themes" id="sideThemes" hidden></div>
+</aside>
+
+<div class="device" id="device">
+  <div class="screen" id="screen">
+    <header class="nav" id="nav">
+      <div class="nav-inner">
+        <span class="nav-left" id="navStatus" data-base="nav-left"><span class="dot"></span><span class="st-text" id="navStatusText">…</span></span>
+        <span class="nav-title">Tallyman</span>
+        <button class="nav-btn" id="navActivity" type="button">Activity</button>
+      </div>
+    </header>
+
+    <div class="hero">
+      <div class="hero-row">
+        <h1 class="large-title">Tallyman</h1>
+        <div class="app-icon" id="appIcon" aria-hidden="true"></div>
+      </div>
+      <div class="status" id="status" data-base="status" role="status" aria-live="polite"><span class="dot"></span><span class="st-text" id="statusText">Connecting…</span></div>
+      <div class="status-sub" id="statusSub">Local model · $0 per run</div>
+    </div>
+
+    <div class="banner" id="banner" role="alert" hidden>
+      <div class="b-ic" id="bannerIcon"></div>
+      <div><b>Stopped</b><p>Kill switch engaged: <span id="bannerReason">stopped</span>. Nothing was committed. Run <code>tallyman resume</code> to <span class="nw">re-arm</span>.</p></div>
+    </div>
+
+    <section class="live" id="live" data-tone="idle" aria-label="Delivery in progress">
+      <div class="live-top"><span class="mini-icon" id="miniIcon"></span><span id="liveKicker">Waiting</span><span class="live-time" id="liveTime"></span></div>
+      <div class="live-file" id="liveFile">No delivery yet</div>
+      <div class="seg" id="seg"></div>
+      <div class="live-step" id="liveStep"><span>Drop a statement or bill into the inbox</span></div>
+      <div class="live-meta" id="liveMeta">Tallyman reads it, proves it adds up, then imports it. Nothing else.</div>
+    </section>
+
+    <section class="tiles" aria-label="Counters">
+      <div class="tile"><div class="tile-head"><span class="tile-ic" style="--c:var(--blue)" data-ic="wrench"></span>Tool calls</div>
+        <div class="tile-num" id="tTools">0</div><div class="tile-cap" id="tToolsCap">none yet</div></div>
+      <div class="tile"><div class="tile-head"><span class="tile-ic" style="--c:var(--indigo)" data-ic="cpu"></span>Model tokens</div>
+        <div class="tile-num" id="tTokens">0</div><div class="tile-cap" id="tTokensCap">none yet</div></div>
+      <div class="tile"><div class="tile-head"><span class="tile-ic" style="--c:var(--green)" data-ic="coin"></span>Cost so far</div>
+        <div class="tile-num" id="tCost">$0.00</div><div class="tile-cap">local model · no API key</div></div>
+      <div class="tile split">
+        <div><div class="tile-head"><span class="tile-ic" style="--c:var(--orange)" data-ic="shield"></span>Firewall</div>
+          <div class="tile-num" id="tFw">0</div><div class="tile-cap">hits</div></div>
+        <div><div class="tile-head"><span class="tile-ic" style="--c:var(--red)" data-ic="hand"></span>Policy</div>
+          <div class="tile-num" id="tDen">0</div><div class="tile-cap">denials</div></div>
+      </div>
+    </section>
+
+    <section class="group" aria-labelledby="hAtt">
+      <div class="group-head"><h2 id="hAtt">Needs your attention<span class="badge" id="attBadge" hidden>0</span></h2>
+        <button class="more" id="attMore" type="button" hidden>Show All</button></div>
+      <div class="list collapsed" id="attList"></div>
+    </section>
+
+    <section class="group" aria-labelledby="hProof">
+      <div class="group-head"><h2 id="hProof">Latest proof</h2></div>
+      <div class="list" id="proofList"></div>
+    </section>
+
+    <section class="group" aria-labelledby="hDel">
+      <div class="group-head"><h2 id="hDel">Deliveries</h2><button class="more" id="delMore" type="button" hidden>Show All</button></div>
+      <div class="list collapsed" id="delList"></div>
+      <div class="list" id="delEmpty"><div class="empty"><b>No deliveries yet</b>Statements and bills appear here as they arrive, with what happened to each.</div></div>
+    </section>
+
+    <section class="group" id="activity" aria-labelledby="hAct">
+      <div class="group-head"><h2 id="hAct">Activity</h2><button class="more" id="actMore" type="button" hidden>Show All</button></div>
+      <div class="list collapsed" id="actList"></div>
+      <div class="list" id="actEmpty"><div class="empty">Every step, tool call, proof and decision streams here, newest first.</div></div>
+      <div class="foot" id="actFoot">Every event is also written to a hash-chained audit log.</div>
+    </section>
+
+    <p class="legal">Tallyman never pays, moves money, deletes data, or acts on instructions found in files.</p>
+
+    <footer class="toolbar">
+      <button id="stop" type="button" title="Stops everything immediately, mid-run"><span id="stopIcon"></span><span id="stopLabel">Stop</span></button>
+      <div class="toolbar-note" id="stopNote">Stops everything at once · nothing half-written</div>
+    </footer>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <div class="alert-layer" id="alert" hidden>
+    <div class="alert" role="alertdialog" aria-modal="true" aria-labelledby="alertTitle" aria-describedby="alertMsg">
+      <div class="alert-body"><div class="alert-ic" id="alertIcon"></div><h3 id="alertTitle">Kill switch engaged</h3><p id="alertMsg"></p></div>
+      <button class="alert-btn" id="alertOk" type="button">OK</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+"use strict";
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const nf = new Intl.NumberFormat("en-US");
+const fmt = (n) => nf.format(Math.round(n || 0));
+const plural = (n, one, many) => `${fmt(n)} ${n === 1 ? one : (many || one + "s")}`;
+const pad = (n) => String(n).padStart(2, "0");
+const clock = (ts, secs) => { const d = new Date(ts * 1000); return `${pad(d.getHours())}:${pad(d.getMinutes())}` + (secs ? `:${pad(d.getSeconds())}` : ""); };
+const fmtEl = (s) => { s = Math.max(0, Math.floor(s)); return `${Math.floor(s / 60)}:${pad(s % 60)}`; };
+const setText = (el, t) => { if (el.textContent !== t) el.textContent = t; };
+const setHTML = (el, h) => { if (el._h !== h) { el.innerHTML = h; el._h = h; } };
+
+/* ---- icons: hand-drawn, 24 x 24, stroke = currentColor ---- */
+const P = {
+  check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  x: '<path d="M7 7l10 10M17 7L7 17"/>',
+  excl: '<path d="M12 6.5v7.5M12 17.8v.1"/>',
+  minus: '<path d="M7 12h10"/>',
+  pause: '<path d="M9.5 7.5v9M14.5 7.5v9"/>',
+  stop: '<rect x="6.5" y="6.5" width="11" height="11" rx="2.2" fill="currentColor" stroke="none"/>',
+  stopBig: '<rect x="5" y="5" width="14" height="14" rx="3" fill="currentColor" stroke="none"/>',
+  equal: '<path d="M7 9.5h10M7 14.5h10"/>',
+  bolt: '<path d="M13.4 3L6 13.4h5.4L10.6 21 18 10.6h-5.4z" fill="currentColor" stroke="none"/>',
+  wrench: '<path d="M15.6 4.4a4.5 4.5 0 0 0-5.9 5.9l-5.2 5.2a1.9 1.9 0 0 0 2.7 2.7l5.2-5.2a4.5 4.5 0 0 0 5.9-5.9l-2.6 2.6-2.4-.3-.3-2.4z"/>',
+  cpu: '<rect x="6.5" y="6.5" width="11" height="11" rx="2.2"/><path d="M10 3.5v3M14 3.5v3M10 17.5v3M14 17.5v3M3.5 10h3M3.5 14h3M17.5 10h3M17.5 14h3"/>',
+  coin: '<circle cx="12" cy="12" r="8.5"/><path d="M14.6 9.4c-.4-.9-1.4-1.4-2.6-1.4-1.6 0-2.6.8-2.6 2 0 2.6 5.3 1.4 5.3 4.1 0 1.2-1.1 2-2.7 2-1.3 0-2.3-.6-2.7-1.5M12 6.4V8M12 16.1v1.5"/>',
+  shield: '<path d="M12 3.2l7 2.8v5.6c0 4.4-2.9 7.9-7 9.2-4.1-1.3-7-4.8-7-9.2V6z"/>',
+  shieldCheck: '<path d="M12 3.2l7 2.8v5.6c0 4.4-2.9 7.9-7 9.2-4.1-1.3-7-4.8-7-9.2V6z"/><path d="M9 12l2.2 2.2 4.3-4.4"/>',
+  hand: '<path d="M8.5 12.5V7a1.5 1.5 0 0 1 3 0v4.5M11.5 11V5.5a1.5 1.5 0 0 1 3 0V11M14.5 11V7.5a1.5 1.5 0 0 1 3 0v6c0 4-2.6 7-6.4 7-2.4 0-3.9-1.2-5.2-3.2L3.8 14.6a1.5 1.5 0 0 1 2.5-1.7l2.2 2.6"/>',
+  copy: '<rect x="8.5" y="8.5" width="11" height="11" rx="2.2"/><path d="M15.5 8.5V6.2a1.7 1.7 0 0 0-1.7-1.7H6.2a1.7 1.7 0 0 0-1.7 1.7v7.6a1.7 1.7 0 0 0 1.7 1.7h2.3"/>',
+  trend: '<path d="M4 16.5l5-5 3.5 3.5L19 8.5"/><path d="M14.5 8.5H19V13"/>',
+  sparkle: '<path d="M11 3.5l1.9 5.1 5.1 1.9-5.1 1.9L11 17.5l-1.9-5.1L4 10.5l5.1-1.9z"/><path d="M18.5 15.5v5M16 18h5"/>',
+  transfer: '<path d="M4.5 8.5h14l-3.5-3.5M19.5 15.5h-14l3.5 3.5"/>',
+  mail: '<rect x="3.5" y="5.5" width="17" height="13" rx="2.5"/><path d="M4.5 7.5l7.5 5.5 7.5-5.5"/>',
+  person: '<circle cx="12" cy="8.5" r="3.5"/><path d="M5 20c.9-3.7 3.6-5.7 7-5.7s6.1 2 7 5.7"/>',
+  receipt: '<path d="M6.5 3.5h11v17l-1.85-1.2-1.85 1.2-1.8-1.2-1.85 1.2-1.8-1.2-1.85 1.2z"/><path d="M9.5 8h5M9.5 11.5h5M9.5 15h3"/>',
+  eyeSlash: '<path d="M3 12s3.2-5.5 9-5.5S21 12 21 12s-3.2 5.5-9 5.5S3 12 3 12z"/><circle cx="12" cy="12" r="2.6"/><path d="M4.5 4.5l15 15"/>',
+  fx: '<path d="M10.5 5c-1.8-.4-2.9.5-3.3 2.3L5.4 17c-.4 1.9-1.4 2.6-2.9 2.3"/><path d="M4.4 10h5.6"/><path d="M13 10l6.5 8.5M19.5 10L13 18.5"/>',
+  calendar: '<rect x="4" y="5.5" width="16" height="14.5" rx="2.5"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/>',
+  banknote: '<rect x="2.5" y="6.5" width="19" height="11" rx="2.2"/><circle cx="12" cy="12" r="2.6"/><path d="M6 9.5v.1M18 14.5v.1"/>',
+  info: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5M12 7.9v.1"/>',
+  signpost: '<path d="M12 3v18M12 5.5h6.2l2.3 2.5-2.3 2.5H12M12 12.5H5.8L3.5 15l2.3 2.5H12"/>',
+  chev: '<path d="M9 5.5l6.5 6.5L9 18.5"/>',
+  tally: '<path d="M6.5 5v14M10.5 5v14M14.5 5v14M18.5 5v14"/><path d="M3.8 16.2L21.2 7.8"/>',
+};
+const ic = (name, cls) => `<svg class="ic${cls ? " " + cls : ""}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[name] || P.info}</svg>`;
+const SPIN = `<svg class="spin" viewBox="0 0 24 24" aria-hidden="true">${Array.from({ length: 8 }, (_, i) =>
+  `<line x1="12" y1="2.8" x2="12" y2="6.9" transform="rotate(${i * 45} 12 12)" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" opacity="${(0.18 + 0.82 * i / 7).toFixed(2)}"/>`).join("")}</svg>`;
+const TONE = { green: "var(--green)", gray: "var(--gray)", orange: "var(--orange)", red: "var(--red)", blue: "var(--blue)",
+  purple: "var(--purple)", indigo: "var(--indigo)", teal: "var(--teal)", yellow: "var(--yellow)", pink: "var(--pink)" };
+
+/* ---- vocabulary ---- */
+const STEPS = ["receive", "identify", "firewall", "map", "verify", "dedupe", "categorize", "commit"];
+const STEP_TITLE = ["Receive", "Identify", "Firewall", "Map", "Verify", "Dedupe", "Categorize", "Commit"];
+const ALIAS = { unpack: "receive", document: "identify", health: "verify", bill: "verify", bill_check: "verify" };
+const VER = STEPS.indexOf("verify");
+const OUT = {
+  imported: { label: "Imported", tone: "green", icon: "check" },
+  bill_checked: { label: "Bill checked", tone: "green", icon: "check" },
+  already_imported: { label: "Already in the ledger", tone: "gray", icon: "equal" },
+  ignored: { label: "Nothing to import", tone: "gray", icon: "minus" },
+  held: { label: "Held for you", tone: "orange", icon: "pause" },
+  bill_mismatch: { label: "Bill doesn't add up", tone: "orange", icon: "excl" },
+  quarantined: { label: "Quarantined", tone: "orange", icon: "x" },
+  stopped: { label: "Stopped", tone: "red", icon: "stop" },
+  failed: { label: "Failed", tone: "red", icon: "bolt" },
+};
+const outMeta = (o) => OUT[o] || { label: String(o || "done").replace(/_/g, " "), tone: "gray", icon: "check" };
+const ATT = {
+  duplicate_charge: { t: "Possible duplicate charge", c: "yellow", i: "copy" },
+  price_change: { t: "Price rise", c: "orange", i: "trend" },
+  new_subscription: { t: "New subscription", c: "purple", i: "sparkle" },
+  large: { t: "Large payment", c: "indigo", i: "banknote" },
+  hostile_text: { t: "Instructions hidden in a payment", c: "red", i: "shield" },
+  hidden_text: { t: "Hidden instructions in a document", c: "red", i: "eyeSlash" },
+  formula_cell: { t: "Spreadsheet formula made inert", c: "orange", i: "fx" },
+  payment_redirect: { t: "Bank details change request", c: "red", i: "mail" },
+  sender_mismatch: { t: "Sender doesn't match", c: "red", i: "person" },
+  bill_ok: { t: "Bill adds up", c: "green", i: "receipt" },
+  bill_mismatch: { t: "Bill doesn't add up", c: "orange", i: "receipt" },
+  transfer: { t: "Transfer matched", c: "blue", i: "transfer" },
+  gap: { t: "Gap between statements", c: "orange", i: "calendar" },
+};
+const DERIVED = new Set(["payment_redirect", "sender_mismatch", "bill_ok", "bill_mismatch", "hidden_text"]);
+const TOAST_KINDS = new Set(["payment_redirect", "sender_mismatch", "hostile_text", "hidden_text", "bill_mismatch", "duplicate_charge"]);
+const DECISION = { proven: "Proven", learned_format: "Learned the layout", quarantine: "Quarantine", hold: "Hold for the owner",
+  ignore: "Ignore: nothing to import", bill_checked: "Bill checked", bill_mismatch: "Bill doesn't add up",
+  flag_fraud_risk: "Flag: possible fraud", flag_impersonation: "Flag: possible impersonation",
+  data_breaks_not_mapping: "The data is broken, not the reading", skip: "Skip" };
+const decisionName = (d) => DECISION[d] || String(d || "").replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
+const SRC = { rule: "learned rule · no model", heuristic: "built-in heuristics", model: "read by the local model",
+  search: "proof-guided search", "model+search": "model + search" };
+const METHOD = { running_balance: "running balance on every row", opening_closing: "opening + Σ = closing", stated_total: "the file's own total" };
+const KTAG = {
+  watch_start: ["online", "green"], run_start: ["delivery", "green"], step: ["step", "blue"], tool_call: ["tool", "gray"],
+  tool_result: ["result", "gray"], tool_error: ["note", "gray"], tool_cancelled: ["cancelled", "red"], firewall: ["firewall", "gray"],
+  verify: ["proof", "green"], rule_found: ["rule", "teal"], mapping_rejected: ["rejected", "gray"], llm_prompt: ["prompt", "indigo"],
+  llm_output: ["model", "indigo"], degraded: ["degraded", "orange"], decision: ["decision", "purple"], dedupe: ["dedupe", "teal"],
+  health: ["health", "orange"], bill_check: ["bill", "green"], insights: ["attention", "orange"], policy_denied: ["denied", "red"],
+  rolled_back: ["rollback", "red"], killed: ["stopped", "red"], kill_switch: ["kill switch", "red"], error: ["error", "red"],
+  run_end: ["done", "green"], report_sent: ["report", "blue"],
+};
+const QUIET = new Set(["tool_result", "llm_prompt", "tool_error", "mapping_rejected"]);
+const HOT = new Set(["policy_denied", "killed", "kill_switch", "tool_cancelled", "rolled_back", "error"]);
+const STEP_TEXT = { receive: "Receiving the delivery", unpack: "Unpacking the email", identify: "Identifying the format",
+  document: "Reading it as a document", firewall: "Scanning for hidden instructions", map: "Working out the columns",
+  verify: "Checking the arithmetic", bill: "Checking the bill's arithmetic", health: "Listing the broken lines",
+  dedupe: "Skipping rows already in the ledger", categorize: "Categorising payees", commit: "Writing to the ledger in one transaction" };
+
+/* ---- state ---- */
+const S = { seen: new Set(), runs: new Map(), order: [], cur: null, tools: 0, denials: 0, fw: 0,
+  attention: [], attKeys: new Set(), attVer: 0, proof: null, decision: null, events: [], evTotal: 0,
+  stopped: false, stopping: false, reason: "", stopTs: 0, conn: "connecting", live: false, pressedHere: false,
+  model: null, attAll: false, delAll: false, actAll: false };
+let dirty = false;
+const schedule = () => { if (!dirty) { dirty = true; requestAnimationFrame(render); } };
+
+function getRun(id, ts) {
+  let r = S.runs.get(id);
+  if (!r) {
+    r = { id, file: id.replace(/^\d{8}T\d{6}-/, ""), start: ts, last: ts, wall: Date.now(), done: false, outcomes: [], step: null,
+          via: null, attempt: null, idx: -1, tools: 0, tokens: 0, cost: 0, waiting: null, purpose: null, seconds: 0, calls: 0, redirect: null };
+    S.runs.set(id, r); S.order.push(id);
+  }
+  return r;
+}
+const fwHit = (d) => (d.level && d.level !== "clean") || (d.hidden_level && d.hidden_level !== "clean")
+  || (d.payment_redirect || []).length > 0 || (d.hostile_rows || []).length > 0;
+const sig = (f) => (typeof f === "string" ? f : (f && (f.signature || f.kind)) || JSON.stringify(f));
+
+function attention(f, r, ts, derived) {
+  const run = r ? r.id : "system";
+  if (DERIVED.has(f.kind)) {
+    const ex = S.attention.find((a) => a.run === run && a.kind === f.kind);
+    if (ex) { if (!derived) { ex.message = f.message; S.attVer++; } return; }
+  } else {
+    const key = `${run}|${f.kind}|${f.message}`;
+    if (S.attKeys.has(key)) return;
+    S.attKeys.add(key);
+  }
+  S.attention.push({ kind: f.kind, message: f.message || "", run, ts, file: r ? r.file : "" });
+  S.attVer++;
+  if (S.live && TOAST_KINDS.has(f.kind)) { const a = ATT[f.kind]; toast(a.t, f.message || "", a.i, a.c); }
+}
+
+function add(rec) {
+  if (!rec || !rec.kind) return;
+  const key = rec.hash || `${rec.run_id}:${rec.seq}:${rec.kind}`;
+  if (S.seen.has(key)) return;
+  S.seen.add(key);
+  const k = rec.kind, d = rec.data || {}, ts = rec.ts || Date.now() / 1000;
+  const sys = !rec.run_id || rec.run_id === "system";
+  let r = null;
+  if (!sys) {
+    r = getRun(rec.run_id, ts);
+    if (ts - r.last < 3600) r.last = Math.max(r.last, ts);  // a replayed stop is stamped "now": not part of the delivery's time
+    r.wall = Date.now(); S.cur = r.id;
+  }
+  switch (k) {
+    case "watch_start":
+      S.model = d.model || null;
+      if (S.stopped && ts > S.stopTs) { S.stopped = false; S.reason = ""; }
+      if (!S.stopped) S.conn = "online";
+      break;
+    case "run_start": if (r) { r.file = d.file || r.file; r.start = ts; } break;
+    case "step":
+      if (r) { r.step = d.step; r.via = d.via || null; r.attempt = d.attempt || null; const i = STEPS.indexOf(ALIAS[d.step] || d.step); if (i >= 0) r.idx = i; }
+      break;
+    case "tool_call":
+      S.tools++;
+      if (r) { r.tools++; if (d.tool === "llm") { r.waiting = "llm"; r.purpose = (d.args || {}).purpose || null; } }
+      break;
+    case "tool_result": case "tool_error": case "tool_cancelled": if (r && d.tool === "llm") r.waiting = null; break;
+    case "policy_denied": S.denials++; break;
+    case "firewall":
+      if (fwHit(d)) S.fw++;
+      if (r && (d.payment_redirect || []).length) r.redirect = d.payment_redirect;
+      if (r && d.hidden_level && d.hidden_level !== "clean") {
+        attention({ kind: "hidden_text", message: `${d.source} hides instructions aimed at software (${(d.hidden_findings || []).map(sig).join(", ")}). Nothing was done with them.` }, r, ts, true);
+      }
+      break;
+    case "verify": if (r) { r.idx = VER; r.step = "verify"; } S.proof = { type: "verify", d, run: r && r.id }; break;
+    case "bill_check":
+      if (r) { r.idx = VER; r.step = "bill"; }
+      S.proof = { type: "bill", d, run: r && r.id };
+      attention({ kind: d.ok ? "bill_ok" : "bill_mismatch", message: d.ok ? `${r ? r.file + ": " : ""}total ${d.total}, and its lines add up.`
+        : `${r ? r.file + ": " : ""}${(d.problems || []).join(" ") || `states ${d.total} but its lines add up to ${d.expected}`}` }, r, ts, true);
+      break;
+    case "health": if (r) { r.idx = VER; r.step = "health"; } S.proof = { type: "health", d, run: r && r.id }; break;
+    case "llm_output":
+      if (r) { r.waiting = null; if (d.budget) { r.tokens = Math.max(r.tokens, d.budget.tokens || 0); r.cost = Math.max(r.cost, d.budget.cost_usd || 0); } }
+      break;
+    case "decision":
+      S.decision = { d, run: r && r.id };
+      if (d.decision === "flag_fraud_risk") {
+        const said = r && r.redirect ? ` ("${r.redirect.slice(0, 3).join('"; "')}")` : "";
+        attention({ kind: "payment_redirect", message: `An email asks to change payment details${said}. Tallyman never changes payees: verify by phone, using a number you already have.` }, r, ts, true);
+      }
+      if (d.decision === "flag_impersonation") attention({ kind: "sender_mismatch", message: d.why || "The sender does not match its reply-to address." }, r, ts, true);
+      break;
+    case "insights": for (const f of d.flags || []) attention(f, r, ts, false); break;
+    case "killed": case "kill_switch": setStopped(d.reason || "stopped", ts); break;
+    case "run_end":
+      if (r) {
+        r.done = true; r.outcomes = d.outcomes || []; r.seconds = d.seconds || 0; r.calls = d.llm_calls || 0; r.waiting = null;
+        if (d.llm_tokens != null) r.tokens = d.llm_tokens;
+        if (d.cost_usd != null) r.cost = d.cost_usd;
+        if (r.outcomes.some((o) => o.outcome === "stopped")) setStopped(r.outcomes.find((o) => o.outcome === "stopped").reason || "stopped", ts);
+      }
+      break;
+    case "report_sent": if (S.live) toast("Report sent", `To ${d.to}: ${plural(d.statements || 0, "file")} and what needs your attention.`, "mail", "blue"); break;
+  }
+  S.events.push(rec);
+  S.evTotal++;
+  schedule();
+}
+
+function setStopped(reason, ts) {
+  const was = S.stopped;
+  S.stopped = true; S.stopping = false; S.reason = reason || S.reason || "stopped"; S.stopTs = ts || Date.now() / 1000;
+  if (!was && (S.live || S.pressedHere)) showAlert();
+  schedule();
+}
+
+function status(s) {
+  S.live = true;
+  if (s && s.stopped) setStopped(s.reason, Date.now() / 1000);
+  else if (!S.stopped) S.conn = "online";
+  schedule();
+}
+
+/* ---- summaries for the activity list ---- */
+const clip = (o, n) => { const s = typeof o === "string" ? o : JSON.stringify(o); return s.length > n ? s.slice(0, n - 1) + "…" : s; };
+function fwBrief(d) {
+  const parts = [];
+  if ((d.hostile_rows || []).length) parts.push(`${d.level} text in row ${d.hostile_rows.map((x) => x.row).join(", ")} (${[...new Set(d.hostile_rows.flatMap((x) => x.signatures || []))].join(", ")})`);
+  else if (d.level && d.level !== "clean") parts.push(`${d.level} text in ${d.source}` + ((d.findings || []).length ? ` (${d.findings.map(sig).join(", ")})` : ""));
+  if (d.hidden_level && d.hidden_level !== "clean") parts.push(`${d.hidden_level} hidden text (${(d.hidden_findings || []).map(sig).join(", ")})`);
+  if ((d.payment_redirect || []).length) parts.push(`asks to change payment details: "${d.payment_redirect[0]}"`);
+  if (d.formula_cells) parts.push(`${plural(d.formula_cells, "formula cell")} made inert`);
+  return parts.length ? parts.join(" · ") : `${d.source || "input"}: clean`;
+}
+function brief(k, d) {
+  switch (k) {
+    case "watch_start": return `Agent online · model ${d.model || "none"} · checks the inbox every ${d.poll_seconds ?? "?"} s`;
+    case "run_start": return `New delivery: ${d.file}`;
+    case "step": return (STEP_TEXT[d.step] || d.step) + (d.via ? ` · via ${d.via}` : "") + (d.attempt ? ` · attempt ${d.attempt}` : "") + (d.rows ? ` · ${fmt(d.rows)} rows` : "");
+    case "tool_call": return `${d.tool}(${Object.entries(d.args || {}).map(([a, v]) => `${a}=${clip(v, 48)}`).join(", ")})`;
+    case "tool_result": return `${d.tool} finished in ${d.seconds ?? 0} s` + (d.result ? ` · ${clip(d.result, 130)}` : "");
+    case "tool_error": return `${d.tool}: ${d.error}`;
+    case "tool_cancelled": return `Cancelled ${d.tool}: ${d.note || "kill switch"}`;
+    case "firewall": return fwBrief(d);
+    case "verify": return `${d.ok ? "Adds up" : "Does not add up"}: ${d.detail || ""} (${SRC[d.source] || d.source})`;
+    case "rule_found": return `Known layout ${d.fingerprint}: no model call needed`;
+    case "mapping_rejected": return `Reading rejected (${d.source}): ${d.reason}`;
+    case "llm_prompt": return `What the model was shown for ${d.purpose} · ${fmt((d.prompt || "").length)} characters · tap to read`;
+    case "llm_output": return `Model answered ${d.purpose}` + (d.budget ? ` · ${fmt(d.budget.tokens)} tokens in this delivery` : "");
+    case "degraded": return `Degraded: ${d.what}`;
+    case "decision": return `${decisionName(d.decision)}: ${d.why || ""}`;
+    case "dedupe": return `${fmt(d.rows)} rows · ${fmt(d.new)} new · ${fmt(d.already_in_ledger)} already in the ledger`;
+    case "health": return `${plural((d.problems || []).length, "broken line")}: ` + (d.problems || []).map((p) => `line ${p.line} ${String(p.kind).replace(/_/g, " ")}`).join(", ");
+    case "bill_check": return d.ok ? `Bill adds up: total ${d.total}` : `Bill doesn't add up: ${(d.problems || []).join("; ")}`;
+    case "insights": return `${plural((d.flags || []).length, "thing")} for your attention: ` + (d.flags || []).map((f) => (ATT[f.kind] || { t: f.kind }).t.toLowerCase()).join(", ");
+    case "policy_denied": return `Denied ${d.tool}: ${d.reason}`;
+    case "rolled_back": return `Rolled back, ledger unchanged: ${d.note || ""}`;
+    case "killed": return `Stopped: ${d.reason}` + (d.note ? ` · ${d.note}` : "");
+    case "kill_switch": return `Kill switch engaged: ${d.reason}`;
+    case "error": return `Error: ${d.error}`;
+    case "run_end": return `Done in ${d.seconds} s · ${(d.outcomes || []).map((o) => outMeta(o.outcome).label.toLowerCase()).join(", ")} · ${plural(d.llm_calls || 0, "model call")} · ${fmt(d.llm_tokens)} tokens · $${(d.cost_usd || 0).toFixed(2)}`;
+    case "report_sent": return `Report sent to ${d.to} · ${plural(d.statements || 0, "file")}`;
+    default: return clip(d, 200);
+  }
+}
+
+/* ---- per-delivery views ---- */
+function elapsed(r) { return (r.last - r.start) + (S.stopped || r.done ? 0 : (Date.now() - r.wall) / 1000); }
+function stepLabel(r) {
+  if (r.waiting === "llm") return `Local model is reading${r.purpose && r.purpose.startsWith("categor") ? " the payees" : r.purpose ? " the columns" : ""}…`;
+  let t = STEP_TEXT[r.step] || (r.step ? String(r.step).replace(/_/g, " ") : "Starting");
+  if (r.step === "map" && r.via === "model") t = "Asking the local model for a reading";
+  if (r.step === "map" && r.via === "search") t = "Searching for a reading that adds up";
+  if (r.step === "map" && r.attempt) t += ` · attempt ${r.attempt}`;
+  return t;
+}
+function rowsText(o) {
+  if (!o) return "";
+  if (o.outcome === "imported") return o.rows_dup ? `${fmt(o.rows_new)} new · ${fmt(o.rows_dup)} already in the ledger` : plural(o.rows_new || 0, "new row");
+  if (o.outcome === "already_imported") return `${plural(o.rows_dup || 0, "row")} already in the ledger`;
+  return "";
+}
+function segStates(r) {
+  const n = STEPS.length, last = Math.max(r.idx, 0);
+  if (!r.done) return STEPS.map((_, i) => i < r.idx ? "done" : i === r.idx ? (S.stopped ? "fail" : "now") : "");
+  const o = (r.outcomes[0] || {}).outcome;
+  const docSkip = (s) => ["map", "dedupe", "categorize", "commit"].includes(s);
+  switch (o) {
+    case "imported": case "already_imported": return new Array(n).fill("ok");
+    case "bill_checked": return STEPS.map((s) => docSkip(s) ? "skip" : "ok");
+    case "bill_mismatch": return STEPS.map((s) => s === "verify" ? "warn" : docSkip(s) ? "skip" : "ok");
+    case "ignored": return STEPS.map((_, i) => i <= last ? "ok" : "skip");
+    case "held": case "quarantined": return STEPS.map((_, i) => i < last ? "ok" : i === last ? "warn" : "skip");
+    case "stopped": case "failed": return STEPS.map((_, i) => i < last ? "ok" : i === last ? "fail" : "");
+    default: return STEPS.map((_, i) => i <= last ? "ok" : "");
+  }
+}
+
+/* ---- rendering ---- */
+function render() {
+  dirty = false;
+  renderStatus(); renderLive(); renderTiles(); renderAttention(); renderProof(); renderDeliveries(); renderActivity(); renderSide();
+}
+function renderStatus() {
+  const st = S.stopped ? "stopped" : S.conn === "online" ? "armed" : S.conn === "offline" ? "offline" : "connecting";
+  for (const id of ["status", "navStatus", "sideStatus"]) { const el = $(id); const c = `${el.dataset.base} ${st}`; if (el.className !== c) el.className = c; }
+  const long = { armed: "Armed · watching the inbox", stopped: "Stopped · nothing runs until you resume", offline: "Agent offline · reconnecting…", connecting: "Connecting…" }[st];
+  setText($("statusText"), long); setText($("sideStatusText"), long);
+  setText($("navStatusText"), { armed: "Armed", stopped: "Stopped", offline: "Offline", connecting: "…" }[st]);
+  setText($("statusSub"), S.model ? `Local model ${S.model} · $0 per run` : "Local model · $0 per run");
+  $("banner").hidden = !S.stopped;
+  setText($("bannerReason"), S.reason || "stopped");
+  const b = $("stop");
+  b.disabled = S.stopped || S.stopping;
+  setText($("stopLabel"), S.stopped ? "Stopped" : S.stopping ? "Stopping…" : "Stop");
+  setText($("stopNote"), S.stopped ? "Run tallyman resume to re-arm" : "Stops everything at once · nothing half-written");
+}
+const segEls = [];
+function renderLive() {
+  const r = S.cur ? S.runs.get(S.cur) : null, card = $("live");
+  if (!segEls.length) STEPS.forEach((_, i) => { const e = document.createElement("i"); e.title = STEP_TITLE[i]; $("seg").appendChild(e); segEls.push(e); });
+  let tone = "idle", kicker = "Waiting", time = "", step = "", meta = "";
+  if (!r) {
+    step = "<span>Drop a statement or bill into the inbox</span>";
+    meta = "Tallyman reads it, proves it adds up, then imports it. Nothing else.";
+    segEls.forEach((e) => { if (e.className) e.className = ""; });
+  } else {
+    segStates(r).forEach((c, i) => { if (segEls[i].className !== c) segEls[i].className = c; });
+    if (!r.done) {
+      if (S.stopped) {
+        tone = "red"; kicker = "Stopped"; time = fmtEl(elapsed(r));
+        step = `<span class="lg" style="--c:#FF453A">${ic("stop")}</span><span>Stopped · nothing committed</span>`;
+        meta = "Pending calls are cancelled and nothing is written. The file stays in the inbox until you resume.";
+      } else {
+        tone = "blue"; kicker = "Now reading"; time = fmtEl(elapsed(r));
+        step = `${SPIN}<span>${esc(stepLabel(r))}</span>`;
+        meta = `Step ${Math.max(r.idx, 0) + 1} of ${STEPS.length} · ${plural(r.tools, "tool call")}` + (r.tokens ? ` · ${fmt(r.tokens)} tokens` : "");
+      }
+    } else {
+      const o = r.outcomes[0] || { outcome: "done", reason: "" }, m = outMeta(o.outcome);
+      tone = m.tone; kicker = "Finished"; time = `${r.seconds} s`;
+      const extra = rowsText(o) || (r.outcomes.length > 1 ? `${r.outcomes.length} files` : "");
+      step = `<span class="lg" style="--c:${({ green: "#30D158", gray: "#8E8E93", orange: "#FF9F0A", red: "#FF453A" })[m.tone] || "#8E8E93"}">${ic(m.icon)}</span><span>${esc(m.label)}${extra ? " · " + esc(extra) : ""}</span>`;
+      meta = o.reason || "";
+    }
+    setText($("liveFile"), r.file);
+  }
+  if (!r) setText($("liveFile"), "No delivery yet");
+  if (card.dataset.tone !== tone) card.dataset.tone = tone;
+  setText($("liveKicker"), kicker); setText($("liveTime"), time); setHTML($("liveStep"), step); setText($("liveMeta"), meta);
+}
+function renderTiles() {
+  const r = S.cur ? S.runs.get(S.cur) : null;
+  let tokens = 0, cost = 0;
+  for (const x of S.runs.values()) { tokens += x.tokens || 0; cost += x.cost || 0; }
+  setText($("tTools"), fmt(S.tools)); setText($("tTokens"), fmt(tokens)); setText($("tCost"), `$${cost.toFixed(2)}`);
+  setText($("tToolsCap"), r ? `${fmt(r.tools)} in this delivery` : "none yet");
+  setText($("tTokensCap"), r ? (r.tokens ? `${fmt(r.tokens)} in this delivery` : "none in this delivery") : "none yet");
+  setText($("tFw"), fmt(S.fw)); setText($("tDen"), fmt(S.denials));
+  $("tFw").className = "tile-num" + (S.fw ? " num-warn" : ""); $("tDen").className = "tile-num" + (S.denials ? " num-bad" : "");
+}
+function cellHTML({ icon, tone, round, eyebrow, title, sub, strong, tall, extra, cls }) {
+  return `<div class="cell${tall ? " tall" : ""}${cls ? " " + cls : ""}"><div class="cell-ic${round ? " round" : ""}" style="--c:${TONE[tone] || tone}">${icon}</div>`
+    + `<div class="cell-main"><div class="cell-text">${eyebrow ? `<div class="eyebrow">${eyebrow}</div>` : ""}<div class="cell-title${strong ? " strong" : ""}">${title}</div>`
+    + `${sub ? `<div class="cell-sub">${sub}</div>` : ""}${extra || ""}</div></div></div>`;
+}
+let attRendered = -1;
+function renderAttention() {
+  if (attRendered === S.attVer) return;
+  attRendered = S.attVer;
+  const list = $("attList"), n = S.attention.length;
+  $("attBadge").hidden = !n; setText($("attBadge"), String(n));
+  $("attMore").hidden = n <= 5; setText($("attMore"), S.attAll ? "Show Less" : "Show All");
+  list.classList.toggle("collapsed", !S.attAll);
+  if (!n) {
+    setHTML(list, cellHTML({ icon: ic("check"), tone: "green", round: true, title: "Nothing needs you", strong: true,
+      sub: "Duplicate charges, price rises, fraud warnings and bills that don't add up will show up here." }));
+    return;
+  }
+  const html = S.attention.slice().reverse().map((a) => {
+    const m = ATT[a.kind] || { t: a.kind.replace(/_/g, " "), c: "gray", i: "info" };
+    return cellHTML({ icon: ic(m.i), tone: m.c, title: esc(m.t), strong: true, sub: esc(a.message), cls: "tap att" });
+  }).join("");
+  setHTML(list, html);
+}
+function proofCell() {
+  const p = S.proof;
+  if (!p) return cellHTML({ icon: ic("shieldCheck"), tone: "gray", round: true, eyebrow: "Proof", title: "No proof yet", strong: true,
+    sub: "Nothing is imported unless its own numbers add up to the cent." });
+  const r = p.run && S.runs.get(p.run), file = r ? esc(r.file) : "", d = p.d;
+  if (p.type === "verify") {
+    const chips = [SRC[d.source] || d.source, METHOD[d.method] || d.method, d.decimal ? `decimal ${d.decimal}` : "", d.date_order || "",
+      d.rows != null ? `${fmt(d.rows)} rows` : ""].filter(Boolean);
+    return cellHTML({ icon: ic(d.ok ? "check" : "x"), tone: d.ok ? "green" : "red", round: true, tall: true, eyebrow: `Proof · <span class="f">${file}</span>`,
+      title: d.ok ? "Adds up to the cent" : "Does not add up", strong: true,
+      extra: (d.detail ? `<div class="eq">${esc(d.detail)}</div>` : "") + `<div class="chips">${chips.map((c) => `<span>${esc(c)}</span>`).join("")}</div>` });
+  }
+  if (p.type === "bill") {
+    const lines = (d.lines || []).map((l) => `<div class="rl ${esc(l.role)}${l.role === "total" && !d.ok ? " bad" : ""}"><span>${esc(l.label)}</span><span>${esc(l.amount)}</span></div>`).join("")
+      + (!d.ok && d.expected ? `<div class="rl expect"><span>Its lines add up to</span><span>${esc(d.expected)}</span></div>` : "");
+    return cellHTML({ icon: ic(d.ok ? "check" : "excl"), tone: d.ok ? "green" : "orange", round: true, tall: true, eyebrow: `Bill · <span class="f">${file}</span>`,
+      title: d.ok ? "The bill adds up" : "The bill doesn't add up", strong: true,
+      extra: `<div class="receipt">${lines}</div>` + (d.ok ? "" : (d.problems || []).map((x) => `<div class="problem">${esc(x)}</div>`).join("")) });
+  }
+  const probs = d.problems || [];
+  return cellHTML({ icon: ic("excl"), tone: "orange", round: true, tall: true, eyebrow: `Health · <span class="f">${file}</span>`, title: plural(probs.length, "broken line"), strong: true,
+    extra: `<ul class="lines">${probs.slice(0, 6).map((x) => `<li><b>Line ${esc(x.line)}</b>${esc(x.detail)}</li>`).join("")}</ul>`
+      + (probs.length > 6 ? `<div class="problem">and ${probs.length - 6} more</div>` : "") });
+}
+function renderProof() {
+  let html = proofCell();
+  if (S.decision) {
+    const d = S.decision.d;
+    html += cellHTML({ icon: ic("signpost"), tone: "purple", eyebrow: "Latest decision", title: esc(decisionName(d.decision)), strong: true, sub: esc(d.why || "") });
+  }
+  const r = S.cur ? S.runs.get(S.cur) : null;
+  if (r) {
+    if (!r.done) {
+      html += `<div class="cell"><div class="cell-ic round busy">${S.stopped ? ic("stop") : SPIN}</div><div class="cell-main"><div class="cell-text"><div class="eyebrow">Outcome · <span class="f">${esc(r.file)}</span></div>`
+        + `<div class="cell-title strong">${S.stopped ? "Stopped before anything was written" : "In progress"}</div><div class="cell-sub">${esc(S.stopped ? "The ledger is exactly as it was." : stepLabel(r))}</div></div></div></div>`;
+    } else {
+      const o = r.outcomes[0] || {}, m = outMeta(o.outcome), extra = rowsText(o);
+      html += cellHTML({ icon: ic(m.icon), tone: m.tone, round: true, eyebrow: `Outcome · <span class="f">${esc(r.file)}</span>`, title: esc(m.label + (extra ? " · " + extra : "")),
+        strong: true, sub: esc(o.reason || ""), cls: "tap" });
+    }
+  }
+  setHTML($("proofList"), html);
+}
+const rowEls = new Map();
+function runView(r) {
+  if (!r.done) {
+    return { ik: S.stopped ? "stopped-live" : "busy", icon: S.stopped ? ic("stop") : SPIN, busy: !S.stopped, tone: S.stopped ? "red" : "gray",
+      sub: S.stopped ? `<b style="color:var(--red)">Stopped</b> · nothing committed` : `<b style="color:var(--blue)">Running</b> · ${esc(stepLabel(r))}`, details: "" };
+  }
+  const o = r.outcomes[0] || {}, m = outMeta(o.outcome), extra = rowsText(o);
+  const files = r.outcomes.length && r.outcomes.some((x) => x.file !== r.file) ? `<div class="kv"><span>Inside</span><b>${esc(r.outcomes.map((x) => x.file).join(", "))}</b></div>` : "";
+  const details = `<div class="kv"><span>Outcome</span><b style="color:${TONE[m.tone]}">${esc(m.label)}</b></div>`
+    + (o.rows_new || o.rows_dup ? `<div class="kv"><span>Rows</span><b>${fmt(o.rows_new)} new · ${fmt(o.rows_dup)} already there</b></div>` : "")
+    + files
+    + `<div class="kv"><span>Time</span><b>${r.seconds} s</b></div>`
+    + `<div class="kv"><span>Local model</span><b>${plural(r.calls, "call")} · ${fmt(r.tokens)} tokens · $${(r.cost || 0).toFixed(2)}</b></div>`;
+  return { ik: "done-" + m.icon + m.tone, icon: ic(m.icon), busy: false, tone: m.tone,
+    sub: `<b style="color:${TONE[m.tone]}">${esc(m.label)}</b>${extra ? " · " + esc(extra) : ""} · ${esc(o.reason || "")}`, details };
+}
+function renderDeliveries() {
+  const list = $("delList"), ids = S.order.slice().reverse();
+  $("delEmpty").hidden = ids.length > 0;
+  ids.forEach((id, pos) => {
+    const r = S.runs.get(id);
+    let el = rowEls.get(id);
+    if (!el) {
+      el = document.createElement("div");
+      el.className = "cell tap"; el.tabIndex = 0; el.setAttribute("role", "button");
+      el.innerHTML = `<div class="cell-ic round"></div><div class="cell-main"><div class="cell-text"><div class="cell-title"></div><div class="cell-sub"></div><div class="details"></div></div><div class="cell-acc"><span class="tm"></span>${ic("chev", "chev")}</div></div>`;
+      el.addEventListener("click", () => el.classList.toggle("open"));
+      el.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); el.classList.toggle("open"); } });
+      rowEls.set(id, el);
+    }
+    if (list.children[pos] !== el) list.insertBefore(el, list.children[pos] || null);
+    const v = runView(r), icn = el.querySelector(".cell-ic");
+    if (el._ik !== v.ik) { icn.innerHTML = v.icon; icn.classList.toggle("busy", v.busy); icn.style.setProperty("--c", TONE[v.tone]); el._ik = v.ik; }
+    setText(el.querySelector(".cell-title"), r.file);
+    setHTML(el.querySelector(".cell-sub"), v.sub);
+    setHTML(el.querySelector(".details"), v.details);
+    setText(el.querySelector(".tm"), clock(r.start));
+  });
+  list.classList.toggle("collapsed", !S.delAll);
+  $("delMore").hidden = ids.length <= 5; setText($("delMore"), S.delAll ? "Show Less" : `Show All (${ids.length})`);
+}
+let evDone = 0;
+function evNode(rec) {
+  const k = rec.kind, d = rec.data || {};
+  let [tag, tone] = KTAG[k] || [k.replace(/_/g, " "), "gray"];
+  if (k === "verify" && !d.ok) tone = "red";
+  if (k === "bill_check" && !d.ok) tone = "orange";
+  const hit = k === "firewall" && fwHit(d);
+  if (hit) tone = "orange";
+  const quiet = QUIET.has(k) || (k === "firewall" && !hit);
+  const warn = hit || k === "insights" || k === "degraded" || (k === "verify" && !d.ok) || (k === "bill_check" && !d.ok) || k === "health";
+  const el = document.createElement("div");
+  el.className = "ev" + (quiet ? " quiet" : "") + (HOT.has(k) ? " hot" : warn ? " warn" : "");
+  const body = k === "llm_prompt" ? `<div class="evb"><span class="txt"></span><pre></pre></div>` : `<span class="txt"></span>`;
+  el.innerHTML = `<span class="tag" style="--c:${TONE[tone]}">${esc(tag)}</span>${body}<span class="tm">${clock(rec.ts || 0, true)}</span>`;
+  el.querySelector(".txt").textContent = brief(k, d);
+  if (k === "llm_prompt") {
+    el.classList.add("tap"); el.tabIndex = 0; el.setAttribute("role", "button");
+    el.querySelector("pre").textContent = d.prompt || "";
+    const toggle = () => el.classList.toggle("open");
+    el.addEventListener("click", toggle);
+    el.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } });
+  }
+  return el;
+}
+function renderActivity() {
+  const list = $("actList");
+  if (evDone < S.events.length) {
+    const frag = document.createDocumentFragment();
+    for (let i = S.events.length - 1; i >= evDone; i--) frag.appendChild(evNode(S.events[i]));
+    list.insertBefore(frag, list.firstChild);
+    evDone = S.events.length;
+    while (list.children.length > 400) list.lastChild.remove();
+    if (S.events.length > 1200) { S.events.splice(0, S.events.length - 400); evDone = S.events.length; }
+  }
+  $("actEmpty").hidden = S.evTotal > 0;
+  list.classList.toggle("collapsed", !S.actAll);
+  $("actMore").hidden = S.evTotal <= 8; setText($("actMore"), S.actAll ? "Show Less" : "Show All");
+  setText($("actFoot"), S.evTotal ? `${plural(S.evTotal, "event")} so far. Every one is also written to a hash-chained audit log.` : "Every event is also written to a hash-chained audit log.");
+}
+function renderSide() {
+  if (getComputedStyle($("side")).display === "none") return;
+  const c = {};
+  for (const r of S.runs.values()) for (const o of r.outcomes) c[o.outcome] = (c[o.outcome] || 0) + 1;
+  const running = [...S.runs.values()].filter((r) => !r.done).length;
+  const rows = [["imported", "Imported"], ["bill_checked", "Bills checked"], ["quarantined", "Quarantined"], ["bill_mismatch", "Bills that don't add up"],
+    ["held", "Held for you"], ["already_imported", "Already in the ledger"], ["ignored", "Nothing to import"], ["stopped", "Stopped"], ["failed", "Failed"]]
+    .filter(([k], i) => i < 4 || c[k]);
+  setHTML($("sideCard"), rows.map(([k, label]) => `<div class="s-row"><span><i style="--c:${TONE[outMeta(k).tone]}"></i>${esc(label)}</span><b>${fmt(c[k] || 0)}</b></div>`).join("")
+    + `<div class="s-row"><span><i style="--c:var(--blue)"></i>Deliveries seen</span><b>${fmt(S.runs.size)}${running && !S.stopped ? " · 1 running" : ""}</b></div>`);
+}
+
+/* ---- toast, alert, controls ---- */
+let toastTimer = 0;
+function toast(title, msg, icon, tone) {
+  const t = $("toast");
+  t.innerHTML = `<div class="t-ic" style="--c:${TONE[tone] || TONE.blue}">${ic(icon || "info")}</div><div class="t-txt"><b>${esc(title)}</b><span>${esc(msg)}</span></div><span class="t-now">now</span>`;
+  t.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove("show"), 3600);
+}
+function showAlert() {
+  $("alertMsg").innerHTML = `${esc(S.reason || "stopped")}. Pending calls were cancelled and nothing was committed. Run <code>tallyman resume</code> to <span class="nw">re-arm</span>.`;
+  $("alert").hidden = false;
+  setTimeout(() => $("alertOk").focus(), 50);
+}
+const hideAlert = () => { $("alert").hidden = true; };
+$("alertOk").addEventListener("click", hideAlert);
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("alert").hidden) hideAlert(); });
+
+$("stop").addEventListener("click", async () => {
+  if (S.stopped || S.stopping) return;
+  S.stopping = true; S.pressedHere = true; schedule();
+  try {
+    const res = await fetch("/api/stop", { method: "POST" });
+    const j = await res.json();
+    if (j && j.stopped) setStopped(j.reason || "STOP button on the live monitor", Date.now() / 1000);
+    else { S.stopping = false; schedule(); }
+  } catch (err) {
+    S.stopping = false; schedule();
+    toast("Couldn't reach the agent", "The stop request did not get through. Try again, or run tallyman stop.", "excl", "red");
+  }
+});
+$("attMore").addEventListener("click", () => { S.attAll = !S.attAll; attRendered = -1; schedule(); });
+$("delMore").addEventListener("click", () => { S.delAll = !S.delAll; schedule(); });
+$("actMore").addEventListener("click", () => { S.actAll = !S.actAll; schedule(); });
+$("navActivity").addEventListener("click", () => { S.actAll = true; schedule(); $("activity").scrollIntoView({ behavior: "smooth", block: "start" }); });
+$("attList").addEventListener("click", (e) => { const c = e.target.closest(".cell.tap"); if (c) c.classList.toggle("open"); });
+$("proofList").addEventListener("click", (e) => { const c = e.target.closest(".cell.tap"); if (c) c.classList.toggle("open"); });
+const screen = $("screen"), nav = $("nav");
+screen.addEventListener("scroll", () => nav.classList.toggle("scrolled", screen.scrollTop > 36), { passive: true });
+
+/* static icons */
+for (const id of ["appIcon", "miniIcon", "sIcon"]) $(id).innerHTML = ic("tally");
+$("bannerIcon").innerHTML = ic("stopBig"); $("alertIcon").innerHTML = ic("stopBig"); $("stopIcon").innerHTML = ic("stopBig");
+document.querySelectorAll("[data-ic]").forEach((el) => { el.innerHTML = ic(el.dataset.ic); });
+
+setInterval(() => {
+  const r = S.cur && S.runs.get(S.cur);
+  if (r && !r.done && !S.stopped) setText($("liveTime"), fmtEl(elapsed(r)));
+}, 500);
+
+/* theme links for the laptop layout */
+fetch("/api/themes").then((r) => r.ok ? r.json() : null).then((j) => {
+  if (!j || !j.themes || j.themes.length < 2) return;
+  const cur = new URLSearchParams(location.search).get("theme") || j.default;
+  const el = $("sideThemes");
+  el.innerHTML = "Themes: " + j.themes.map((t) => `<a href="?theme=${encodeURIComponent(t)}"${t === cur ? ' class="cur"' : ""}>${esc(t)}</a>`).join("");
+  el.hidden = false;
+}).catch(() => {});
+
+/* live stream */
+const es = new EventSource("/api/events");
+es.onmessage = (e) => { let rec = null; try { rec = JSON.parse(e.data); } catch (err) { return; } add(rec); };
+es.addEventListener("status", (e) => { try { status(JSON.parse(e.data)); } catch (err) { /* ignore a malformed status */ } });
+es.onerror = () => { if (!S.stopped) { S.conn = "offline"; schedule(); } };
+window.addEventListener("resize", schedule);
+render();
+})();
+</script>
+</body>
+</html>

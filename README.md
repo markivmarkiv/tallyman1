@@ -72,6 +72,32 @@ model calls (~1-3k tokens), payees it has never seen cost one call per batch, kn
 OpenAI-compatible endpoint also works (`TALLYMAN_LLM_*` in `.env`); the cost meter and a hard per-delivery cap ($0.25)
 are enforced in code.
 
+## The live monitor, in three looks
+
+Same data, same STOP button, same kill-switch banner. Pick one with `TALLYMAN_UI=<name>` in `.env`, or open any of
+them next to each other with `?theme=<name>` (the agent serves all of them at once):
+
+| **studio** (default) | **mac** | **ios** |
+|---|---|---|
+| ![studio](docs/ui/studio-live.png) | ![mac](docs/ui/mac-live.png) | ![ios](docs/ui/ios-desktop.png) |
+| A dark dev-tool dashboard: KPI cards with sparklines, a per-step timeline saying what happened at each step, the proof, a hash-chained audit trail with filters and search. Auto / Dark / Light. | A desktop app window: deliveries in a translucent sidebar, the pipeline as a path bar, a console-style event table, an inspector with the proof, the decision, the outcome and what needs your attention. Light and dark. | Phone-first: a live-activity card for the delivery in progress, metric tiles, grouped lists, Stop always under your thumb ([phone view](docs/ui/ios-live.png), [stopped](docs/ui/ios-stopped.png)). |
+
+When the kill switch trips, every look says so the same way ([studio](docs/ui/studio-stopped.png),
+[mac](docs/ui/mac-stopped.png)): *"Kill switch engaged: STOP button on the live monitor. Nothing was committed. Run
+`tallyman resume` to re-arm."* The owner's report email uses the matching stylesheet
+([studio](docs/ui/studio-report.png), [mac](docs/ui/mac-report.png), [ios](docs/ui/ios-report.png)). The original
+single-page monitor is still there as `classic`.
+
+Try any of them without the model or the agent, by replaying the recorded demo run into the monitor:
+
+```bash
+tallyman replay traces --monitor --theme mac --speed 0.1     # then open http://127.0.0.1:8788
+```
+
+Every look is one self-contained HTML file (no CDN, no fonts, no tracking) that follows
+[`docs/ui/CONTRACT.md`](docs/ui/CONTRACT.md); design notes: [studio](docs/ui/studio.md), [mac](docs/ui/mac.md),
+[ios](docs/ui/ios.md).
+
 ## How it works
 
 ```

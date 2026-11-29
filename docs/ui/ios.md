@@ -1,7 +1,8 @@
 # The "ios" theme
 
 `TALLYMAN_UI=ios` or `http://127.0.0.1:8788/?theme=ios`. An original design in the style of a native iPhone app:
-the monitor you check from your phone while the agent works on your computer. One self-contained file
+phone-first, for a narrow window or a phone (the monitor only listens on 127.0.0.1, so reaching it from a phone
+means forwarding the port yourself, e.g. over SSH). One self-contained file
 (`tallyman/monitor_ios.html`, no external fonts, scripts or images) plus `tallyman/themes/report_ios.css` for the report.
 
 ![live](ios-live.png) ![stopped](ios-stopped.png)

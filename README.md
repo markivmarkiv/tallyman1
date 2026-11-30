@@ -11,7 +11,8 @@ from it.
 
 > Agentware 2026 · Life Admin track · MIT · runs locally on a free model · **no API keys, $0 per run**
 
-**Demo video (under 3 min):** [`docs/demo.mp4`](docs/demo.mp4)
+**Demo video (under 3 min):** [`docs/demo.mp4`](docs/demo.mp4) · **Watch a real run in the live monitor (a replay of the
+recorded audit trail, in your browser):** https://markivmarkiv.github.io/tallyman/
 
 ![Live monitor](docs/monitor.png)
 
@@ -185,7 +186,8 @@ Enforced in code; see [SAFETY.md](SAFETY.md).
 
 ```
 tallyman/   the agent (stdlib only)      tests/   unit + end-to-end tests, Trap Packs (own + official) and results
-docs/       demo video, benchmark, explainer      traces/   real run traces from the demo
+docs/       demo video, benchmark, explainer, and the demo site (GitHub Pages: docs/index.html, docs/live/,
+            rebuilt by demo/build_site.py)       traces/   real run traces from the demo
 AGENT.md  SAFETY.md  .env.example  LICENSE  .agentware.toml
 ```
 
